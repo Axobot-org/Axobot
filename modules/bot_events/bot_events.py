@@ -3,7 +3,7 @@ import logging
 import time
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Sequence
-from typing import Literal, assert_never, cast, overload
+from typing import Literal, assert_never, overload
 
 import discord
 from discord import app_commands
@@ -14,11 +14,9 @@ from core.checks.checks import database_connected
 from core.formatutils import FormatUtils
 from core.type_utils import UserOrMember
 
-from .data import EventData, EventType
+from .data import EventData, EventType, parse_event
 from .data.dict_types import (EventRewardCard, EventRewardCustom,
                               EventRewardRole)
-from .data.event_emojis import EVENT_EMOJIS
-from .data.event_parsers import ensure_utc_datetime, parse_json_column
 from .subcogs import (AbstractSubcog, ChristmasSubcog, RandomCollectSubcog,
                       SingleReactionSubcog)
 
@@ -72,7 +70,8 @@ class BotEvents(commands.Cog):
         "Update class attributes with the new/incoming bot events if needed"
         now = self.bot.utcnow()
         self.reset()
-        async for ev_id, ev_data in self._load_events_from_database():
+        async for ev_data in self._load_events_from_database():
+            ev_id = ev_data["event_id"]
             if ev_data["begin"] <= now < ev_data["end"]:
                 self.current_event = ev_data["type"]
                 self.current_event_data = ev_data
@@ -106,7 +105,7 @@ class BotEvents(commands.Cog):
                 self.bot, current_event, current_event_data, current_event_id
             )
 
-    async def _load_events_from_database(self) -> AsyncGenerator[tuple[str, EventData], None]:
+    async def _load_events_from_database(self) -> AsyncGenerator[EventData, None]:
         "Yield relevant event data from the database in date order"
         query = """
             SELECT * FROM events_list
@@ -116,36 +115,8 @@ class BotEvents(commands.Cog):
         """
         async with self.bot.db_main.read(query) as rows:
             for row in rows:
-                event_type = cast(EventType, row["event_type"])
-                event_data: EventData = {
-                    "begin": ensure_utc_datetime(row["starts_on"]),
-                    "end": ensure_utc_datetime(row["ends_on"]),
-                    "type": event_type,
-                    "banner_url": row["banner_url"],
-                    "theme_color": row["theme_color"],
-                    "objectives": cast(
-                        list[EventRewardCard | EventRewardCustom | EventRewardRole],
-                        parse_json_column(row["objectives"], "objectives", list),
-                    ),
-                    "title_translations": cast(
-                        dict[str, str],
-                        parse_json_column(row["title_translations"], "title_translations", dict),
-                    ),
-                    "description_translations": cast(
-                        dict[str, str],
-                        parse_json_column(
-                            row["description_translations"], "description_translations", dict
-                        ),
-                    ),
-                    "objective_descriptions": cast(
-                        dict[str, dict[str, str]],
-                        parse_json_column(
-                            row["objective_descriptions"], "objective_descriptions", dict
-                        ),
-                    ),
-                    "emojis": EVENT_EMOJIS[event_type],
-                }
-                yield row["event_id"], event_data
+                event_data = parse_event(row)
+                yield event_data
 
     @overload
     async def get_specific_objectives(self, reward_type: Literal["rankcard"]) -> list[EventRewardCard]: ...

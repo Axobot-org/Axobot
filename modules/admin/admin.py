@@ -31,6 +31,7 @@ from modules.antiscam.model.training_bayes import train_model
 from modules.rss.src.general import feed_parse, get_entry_id
 
 from .views.changelog_view import ChangelogView
+from .views.bot_events import EventsListView
 
 AvailableGitBranches = Literal["main", "develop"]
 
@@ -160,6 +161,13 @@ class Admin(commands.Cog):
         await destination_en.set_permissions(role_en, read_messages=True)
         await interaction.edit_original_response(content="Terminé !")
 
+
+    @admin_main.command(name="bot-events")
+    async def edit_bot_events(self, interaction: discord.Interaction):
+        """Create and edit upcoming bot events"""
+        view = EventsListView(self.bot, interaction.user.id)
+        await view.init()
+        await interaction.response.send_message(view=view)
 
     @admin_main.command(name="update")
     async def update_config(self, interaction: discord.Interaction):

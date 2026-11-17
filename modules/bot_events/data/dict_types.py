@@ -36,6 +36,7 @@ class EventRewardCustom(TypedDict):
 
 class EventData(TypedDict):
     "Represents data about a specific bot event"
+    event_id: str
     begin: datetime.datetime
     end: datetime.datetime
     type: EventType
