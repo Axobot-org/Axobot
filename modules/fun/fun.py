@@ -466,7 +466,7 @@ You can specify a verification limit by adding a number in argument (up to 1.000
         if self.nasa_pict is None \
                 or "date" not in self.nasa_pict \
                 or (self.bot.utcnow()-get_date(self.nasa_pict["date"])).total_seconds() > 86400:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
                 key = self.bot.secrets["nasa"]
                 async with session.get(f"https://api.nasa.gov/planetary/apod?api_key={key}") as r:
                     data = await r.json()
@@ -496,7 +496,7 @@ You can specify a verification limit by adding a number in argument (up to 1.000
 
         ..Example discordjobs marketing"""
         await interaction.response.defer()
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
             async with session.get("https://api.greenhouse.io/v1/boards/discord/jobs") as r:
                 data = await r.json()
         if query is None:
@@ -593,7 +593,7 @@ You can specify a verification limit by adding a number in argument (up to 1.000
     async def discord_status(self, interaction: discord.Interaction):
         "Check if Discord is experiencing some technical issues"
         await interaction.response.defer()
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
             async with session.get("https://discordstatus.com/api/v2/incidents.json") as r:
                 data = await r.json()
         last_incident = data["incidents"][0]
