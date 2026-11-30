@@ -15,7 +15,7 @@
             "one": "You found **one %{item}** on your trip! (%{points} event points)",
             "many": "You found **%{count} items** on your trip! (%{points} event points)"
         },
-        "too-quick": "It's still too early! You will only be able to collect event points in %{time}!",
+        "too-quick": "It's still too early! You will only be able to collect event points %{time}!",
         "strike-bonus": "You got **%{bonus} bonus points** for using this command %{level} times in a row!"
     },
     "collection-empty": {

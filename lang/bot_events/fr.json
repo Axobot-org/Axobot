@@ -15,7 +15,7 @@
             "one": "Tu as trouvé **un %{item}** lors de ton voyage ! (%{points} points d'événement)",
             "many": "Tu as trouvé **%{count} objets** lors de ton voyage ! (%{points} points d'événement)"
         },
-        "too-quick": "Il est encore trop tôt ! Tu ne pourras collecter des points d'événement que dans %{time} !",
+        "too-quick": "Il est encore trop tôt ! Tu ne pourras collecter des points d'événement que %{time} !",
         "strike-bonus": "Tu as obtenu **%{bonus} points bonus** pour avoir utilisé cette commande %{level} fois de suite !"
     },
     "collection-empty": {
