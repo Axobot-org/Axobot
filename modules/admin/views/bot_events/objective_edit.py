@@ -1,15 +1,16 @@
 import datetime
 from copy import deepcopy
-from typing import (TYPE_CHECKING, Any, Awaitable, Callable, Coroutine,
-                    Generic, Protocol, TypeVar)
+from typing import TYPE_CHECKING, Any, Awaitable, Protocol
 
-from discord import ButtonStyle, Colour, Guild, Interaction, ui
+from discord import Colour, Guild, Interaction, ui
 
 from core.enums import RankCardsFlag
-from core.views import TextInputModal
 from modules.bot_events.data.dict_types import (EventRewardCard,
                                                 EventRewardCustom,
                                                 EventRewardRole)
+
+from .common import (TRANSLATION_LANGUAGES, CancelButton, InteractionCallback,
+                     SaveButton, TextField)
 
 if TYPE_CHECKING:
     from core.bot_classes import Axobot
@@ -17,26 +18,17 @@ if TYPE_CHECKING:
 _Objective = EventRewardCard | EventRewardCustom | EventRewardRole
 _ObjectiveDescriptions = dict[str, str | None]
 
-DESCRIPTION_LANGUAGES = {
-    "en": "🇬🇧 English",
-    "fr": "🇫🇷 French",
-}
 DESCRIPTION_MAX_LENGTH = 100
-
-T = TypeVar("T")
 
 
 class SaveFunction(Protocol):
+    """Callback for saving an objective."""
     def __call__(
         self,
         interaction: Interaction,
         objective: _Objective,
         descriptions: _ObjectiveDescriptions,
-    ) -> Coroutine[None, None, None]: ...
-
-
-class CancelFunction(Protocol):
-    def __call__(self, interaction: Interaction) -> Coroutine[None, None, None]: ...
+    ) -> Awaitable[None]: ...
 
 
 class ObjectiveEditView(ui.LayoutView):
@@ -45,13 +37,13 @@ class ObjectiveEditView(ui.LayoutView):
 
     def __init__(self, bot: "Axobot", user_id: int, guild: Guild | None, objective: _Objective,
                  descriptions: _ObjectiveDescriptions, required_points: set[int], theme_color: int | None,
-                 save_callback: SaveFunction, cancel_callback: CancelFunction, is_new: bool = False):
+                 save_callback: SaveFunction, cancel_callback: InteractionCallback, is_new: bool = False):
         super().__init__(timeout=60*30)  # 30 minutes timeout
         self.bot = bot
         self.user_id = user_id
         self.guild = guild
         self.objective = deepcopy(objective)
-        self.descriptions = {lang: descriptions.get(lang) for lang in DESCRIPTION_LANGUAGES}
+        self.descriptions = {lang: descriptions.get(lang) for lang in TRANSLATION_LANGUAGES}
         self.required_points = required_points
         self.theme_color = theme_color
         self.save_callback = save_callback
@@ -74,7 +66,7 @@ class ObjectiveEditView(ui.LayoutView):
         main = ui.Container(
             ui.TextDisplay(f"## {title}: {reward_type} reward"),
             ui.Separator(visible=False),
-            _TextField(
+            TextField(
                 label="Points threshold",
                 display_value=str(points) if points > 0 else None,
                 modal_label="Enter the number of points required",
@@ -86,7 +78,7 @@ class ObjectiveEditView(ui.LayoutView):
             ),
             accent_colour=Colour(self.theme_color or Colour.blurple().value)
         )
-        for lang, lang_name in DESCRIPTION_LANGUAGES.items():
+        for lang, lang_name in TRANSLATION_LANGUAGES.items():
             main.add_item(self._create_description_field(lang, lang_name))
         if self.objective["reward_type"] == "role":
             main.add_item(self._create_role_field(self.objective))
@@ -97,8 +89,8 @@ class ObjectiveEditView(ui.LayoutView):
         main.add_item(ui.Separator(visible=False))
         main.add_item(
             ui.ActionRow(
-                _CancelButton(self.cancel_callback),
-                _SaveButton(self._save, disabled=not self._is_complete()),
+                CancelButton(self.cancel_callback),
+                SaveButton(self._save, disabled=not self._is_complete()),
             )
         )
         self.add_item(main)
@@ -118,7 +110,7 @@ class ObjectiveEditView(ui.LayoutView):
             self.descriptions[lang] = value
             await self._refresh_and_edit(interaction)
 
-        return _TextField(
+        return TextField(
             label=f"{lang_name} description",
             display_value=self.descriptions.get(lang),
             modal_label=f"Enter the {lang_name.lower()} description",
@@ -142,7 +134,7 @@ class ObjectiveEditView(ui.LayoutView):
             objective["role_id"] = value
             await self._refresh_and_edit(interaction)
 
-        return _TextField(
+        return TextField(
             label="Role",
             display_value=display_value,
             default=str(role_id) if role_id else "",
@@ -159,7 +151,7 @@ class ObjectiveEditView(ui.LayoutView):
             objective["rank_card"] = value
             await self._refresh_and_edit(interaction)
 
-        return _TextField(
+        return TextField(
             label="Rank card",
             display_value=f"`{objective['rank_card']}`" if objective["rank_card"] else None,
             default=objective["rank_card"],
@@ -177,7 +169,7 @@ class ObjectiveEditView(ui.LayoutView):
                 self.objective["min_date"] = value
             await self._refresh_and_edit(interaction)
 
-        return _TextField(
+        return TextField(
             label="Minimum unlock date",
             display_value=self.objective.get("min_date"),
             modal_label="Enter the date (YYYY-MM-DD), or leave empty",
@@ -235,72 +227,3 @@ class ObjectiveEditView(ui.LayoutView):
     async def _refresh_and_edit(self, interaction: Interaction):
         self._refresh_view()
         await interaction.edit_original_response(view=self)
-
-
-class _TextField(ui.Section["ObjectiveEditView"], Generic[T]):
-    "Generic section displaying a value, with a button opening a modal to edit it"
-
-    def __init__(self, label: str, display_value: str | None, modal_label: str, placeholder: str | None,
-                 min_length: int, max_length: int, parser: Callable[[str], T],
-                 edit_callback: Callable[[Interaction, T], Awaitable[None]],
-                 default: str | None = None):
-        self.label = label
-        self.default = default if default is not None else (display_value or "")
-        self.modal_label = modal_label
-        self.placeholder = placeholder
-        self.min_length = min_length
-        self.max_length = max_length
-        self.parser = parser
-        self.edit_callback = edit_callback
-        edit_btn = ui.Button(
-            label="Edit", emoji="✏️", style=ButtonStyle.secondary
-        )
-        edit_btn.callback = self._open_edition_modal
-        super().__init__(
-            f"**{label}:** {display_value or '*None*'}",
-            accessory=edit_btn
-        )
-
-    async def _open_edition_modal(self, interaction: Interaction):
-        modal = TextInputModal(
-            title=f"Edit {self.label.lower()}",
-            label=self.modal_label,
-            placeholder=self.placeholder,
-            default=self.default,
-            min_length=self.min_length,
-            max_length=self.max_length,
-            success_message=f"{self.label} updated successfully",
-        )
-        await interaction.response.send_modal(modal)
-        await modal.wait()
-        if modal.response_interaction:
-            try:
-                new_value = self.parser(modal.value)
-            except ValueError as err:
-                await interaction.followup.send(str(err), ephemeral=True)
-                return
-            await self.edit_callback(interaction, new_value)
-
-
-class _CancelButton(ui.Button["ObjectiveEditView"]):
-    def __init__(self, callback: CancelFunction):
-        super().__init__(label="Cancel", style=ButtonStyle.gray)
-        self._close_callback = callback
-
-    async def callback(self, interaction: Interaction):
-        await interaction.response.defer()
-        await self._close_callback(interaction)
-        if self.view:
-            self.view.stop()
-
-
-class _SaveButton(ui.Button["ObjectiveEditView"]):
-    def __init__(self, callback: Callable[[Interaction], Awaitable[None]], disabled: bool = False):
-        super().__init__(label="Save", style=ButtonStyle.green, disabled=disabled)
-        self._save_callback = callback
-
-    async def callback(self, interaction: Interaction):
-        await interaction.response.defer()
-        await self._save_callback(interaction)
-        if self.view:
-            self.view.stop()

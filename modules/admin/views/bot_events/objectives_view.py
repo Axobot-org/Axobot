@@ -1,5 +1,6 @@
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Coroutine, Literal, Protocol, cast
+from typing import (TYPE_CHECKING, Any, Awaitable, Coroutine, Literal,
+                    Protocol, cast)
 
 from discord import ButtonStyle, Colour, Guild, Interaction, SelectOption, ui
 
@@ -8,6 +9,7 @@ from modules.bot_events.data.dict_types import (EventData, EventRewardCard,
                                                 EventRewardCustom,
                                                 EventRewardRole)
 
+from .common import CancelButton, InteractionCallback
 from .objective_edit import ObjectiveEditView
 from .partial_event_data import PartialEventData
 
@@ -19,6 +21,7 @@ _Translations = dict[str, dict[str, str]]
 _RewardType = Literal["custom", "rankcard", "role"]
 
 class EditFunction(Protocol):
+    """Callback for editing objectives."""
     def __call__(
         self,
         interaction: Interaction,
@@ -26,24 +29,22 @@ class EditFunction(Protocol):
         objective_descriptions: _Translations,
     ) -> Coroutine[None, None, None]: ...
 
-class CloseFunction(Protocol):
-    def __call__(self, interaction: Interaction) -> Coroutine[None, None, None]: ...
-
 class _ObjectiveSaveFunction(Protocol):
+    """Callback for saving an objective."""
     def __call__(
         self,
         interaction: Interaction,
         index: int | None,
         objective: _Objective,
         descriptions: dict[str, str | None],
-    ) -> Coroutine[None, None, None]: ...
+    ) -> Awaitable[None]: ...
 
 
 class ObjectivesEditView(ui.LayoutView):
     """View for editing a specific bot event."""
 
     def __init__(self, bot: "Axobot", user_id: int, event: EventData | PartialEventData, edit_callback: EditFunction,
-                 cancel_callback: CloseFunction):
+                 cancel_callback: InteractionCallback):
         super().__init__(timeout=60*30)  # 30 minutes timeout
         self.bot = bot
         self.user_id = user_id
@@ -95,7 +96,7 @@ class ObjectivesEditView(ui.LayoutView):
             main.add_item(ui.Separator(visible=False))
         main.add_item(
             ui.ActionRow(
-                _CancelButton(self.cancel_callback),
+                CancelButton(self.cancel_callback),
                 _SaveButton(self.event, self.edit_callback)
             )
         )
@@ -129,7 +130,7 @@ class ObjectivesEditView(ui.LayoutView):
 
 def _build_objective_view(bot: "Axobot", user_id: int, guild: Guild | None, event: EventData | PartialEventData,
                           index: int | None, objective: _Objective, save_callback: _ObjectiveSaveFunction,
-                          cancel_callback: CloseFunction) -> ObjectiveEditView:
+                          cancel_callback: InteractionCallback) -> ObjectiveEditView:
     "Build the edition view for an existing objective (at the given index), or a new one (if index is None)"
     points_key = str(objective["points"])
     descriptions: dict[str, str | None] = {
@@ -162,7 +163,7 @@ def _build_objective_view(bot: "Axobot", user_id: int, guild: Guild | None, even
 class _ObjectiveSection(ui.Section["ObjectivesEditView"]):
     def __init__(self, bot: "Axobot", user_id: int, guild: Guild | None, event: EventData | PartialEventData,
                  index: int, objective: _Objective, save_callback: _ObjectiveSaveFunction,
-                 cancel_callback: CloseFunction):
+                 cancel_callback: InteractionCallback):
         self.bot = bot
         self.user_id = user_id
         self.guild = guild
@@ -212,7 +213,7 @@ class _ObjectiveSection(ui.Section["ObjectivesEditView"]):
 
 class _NewObjectiveSelect(ui.ActionRow["ObjectivesEditView"]):
     def __init__(self, bot: "Axobot", user_id: int, guild: Guild | None, event: EventData | PartialEventData,
-                 save_callback: _ObjectiveSaveFunction, cancel_callback: CloseFunction):
+                 save_callback: _ObjectiveSaveFunction, cancel_callback: InteractionCallback):
         self.bot = bot
         self.user_id = user_id
         self.guild = guild
@@ -255,17 +256,6 @@ class _NewObjectiveSelect(ui.ActionRow["ObjectivesEditView"]):
         )
         await interaction.response.edit_message(view=view)
 
-
-class _CancelButton(ui.Button["ObjectivesEditView"]):
-    def __init__(self, callback: CloseFunction):
-        super().__init__(label="Cancel", style=ButtonStyle.gray)
-        self._close_callback = callback
-
-    async def callback(self, interaction: Interaction):
-        await interaction.response.defer()
-        await self._close_callback(interaction)
-        if self.view:
-            self.view.stop()
 
 class _SaveButton(ui.Button["ObjectivesEditView"]):
     def __init__(self, event: EventData | PartialEventData, callback: EditFunction):

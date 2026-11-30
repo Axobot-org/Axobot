@@ -54,8 +54,6 @@ def _parse_json_column(value: object, column_name: str, expected_type: type) -> 
     return value
 
 
-def _ensure_utc_datetime(value: datetime.date | datetime.datetime) -> datetime.datetime:
+def _ensure_utc_datetime(value: datetime.date) -> datetime.datetime:
     "Convert a SQL DATE or DATETIME value to a timezone-aware UTC datetime"
-    if isinstance(value, datetime.datetime):
-        return value.astimezone(datetime.UTC) # TODO: check if we should use this or replace(tzinfo=UTC)
     return datetime.datetime.combine(value, datetime.time.min, tzinfo=datetime.UTC)

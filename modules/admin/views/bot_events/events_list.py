@@ -43,7 +43,7 @@ class EventsListView(ui.LayoutView):
         if self._events:
             for event in self._events:
                 btn = ui.Button(
-                    label="Edit", emoji="✏️", style=ButtonStyle.secondary, custom_id = f"edit:{event['event_id']}"
+                    label="Edit", emoji="✏️", style=ButtonStyle.secondary, custom_id=f"edit:{event['event_id']}"
                 )
                 btn.callback = self._edit_event
                 main.add_item(
@@ -80,9 +80,7 @@ class EventsListView(ui.LayoutView):
 
     async def _add_new_event(self, interaction: Interaction):
         """Handle the button click for adding a new event"""
-        async def on_close():
-            await self._on_subview_close(interaction)
-        modal = NewEventModal(self.bot, interaction.user.id, on_close)
+        modal = NewEventModal(self.bot, interaction.user.id, self._on_subview_close)
         await interaction.response.send_modal(modal)
 
     async def _edit_event(self, interaction: Interaction):
@@ -91,16 +89,18 @@ class EventsListView(ui.LayoutView):
             await interaction.response.send_message("Invalid button.", ephemeral=True)
             return
         event_id = custom_id.split(":")[-1]
-        event = next((e for e in self._events if e["event_id"] == event_id), None)
+        event = next((known_event for known_event in self._events if known_event["event_id"] == event_id), None)
         if event is None:
             await interaction.response.send_message("Event not found.", ephemeral=True)
             return
 
-        async def on_close():
-            await self._on_subview_close(interaction)
-        edit_view = EventEditView(self.bot, interaction.user.id, event, on_close)
-        await interaction.edit_original_response(view=edit_view)
+        edit_view = EventEditView(self.bot, interaction.user.id, event, self._on_subview_close)
+        await interaction.response.edit_message(view=edit_view)
 
     async def _on_subview_close(self, interaction: Interaction):
-        await self.init()
-        await interaction.edit_original_response(view=self)
+        """Go back to the events list, using the latest interaction of the subview (as the one that opened it may
+        have expired), and a fresh list view (as this one may have timed out while the subview was open)"""
+        list_view = EventsListView(self.bot, self.user_id)
+        await list_view.init()
+        await interaction.edit_original_response(view=list_view)
+        self.stop()
