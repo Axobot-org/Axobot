@@ -29,7 +29,7 @@ class BotEvents(commands.Cog):
         self.file = "bot_events"
         self.log = logging.getLogger("bot.event")
 
-        self.current_event: EventType | None = None
+        self.current_event_type: EventType | None = None
         self.current_event_data: EventData | None = None
         self.current_event_id: str | None = None
 
@@ -58,7 +58,7 @@ class BotEvents(commands.Cog):
 
     def reset(self):
         "Reset current and coming events"
-        self.current_event = None
+        self.current_event_type = None
         self.current_event_data = None
         self.current_event_id = None
         self.coming_event = None
@@ -73,7 +73,7 @@ class BotEvents(commands.Cog):
         async for ev_data in self._load_events_from_database():
             ev_id = ev_data["event_id"]
             if ev_data["begin"] <= now < ev_data["end"]:
-                self.current_event = ev_data["type"]
+                self.current_event_type = ev_data["type"]
                 self.current_event_data = ev_data
                 self.current_event_id = ev_id
                 self.log.info("Current bot event: %s", ev_id)
@@ -85,7 +85,7 @@ class BotEvents(commands.Cog):
                 self.log.info("Incoming bot event: %s", ev_id)
                 break
 
-        current_event = self.current_event
+        current_event = self.current_event_type
         current_event_data = self.current_event_data
         current_event_id = self.current_event_id
         if current_event is None and self._subcog is not None:
@@ -147,7 +147,7 @@ class BotEvents(commands.Cog):
         "Refresh the current bot event every 12h"
         await self.update_current_event()
         emb = discord.Embed(
-            description=f"**Bot event** updated (current event is {self.current_event})",
+            description=f"**Bot event** updated (current event is {self.current_event_type})",
             color=1406147, timestamp=self.bot.utcnow()
         )
         emb.set_author(name=self.bot.user, icon_url=self.bot.display_avatar)
@@ -177,7 +177,7 @@ class BotEvents(commands.Cog):
     async def on_tictactoe_win(self, interaction: discord.Interaction):
         "Grant points to the user if they won a game of tictactoe"
         event_data = self.current_event_data
-        if self.current_event is None or event_data is None or not event_data["objectives"]:
+        if self.current_event_type is None or event_data is None or not event_data["objectives"]:
             return
         now = time.time()
         # limit to 1 win per X seconds
@@ -221,7 +221,7 @@ class BotEvents(commands.Cog):
     async def on_tictactoe_lose(self, interaction: discord.Interaction):
         "Grant points to the user if they lost a game of tictactoe"
         event_data = self.current_event_data
-        if self.current_event is None or event_data is None or not event_data["objectives"]:
+        if self.current_event_type is None or event_data is None or not event_data["objectives"]:
             return
         user = interaction.user
         # check if user points is high enough to add some difficulty (ie. remove points on loss)
@@ -414,7 +414,7 @@ class BotEvents(commands.Cog):
         'points' argument can be provided to avoid re-fetching the database"""
         if (users_cog := self.bot.get_cog("Users")) is None:
             return
-        if self.current_event is None:
+        if self.current_event_type is None:
             return
         if isinstance(user, int):
             if result := self.bot.get_user(user):

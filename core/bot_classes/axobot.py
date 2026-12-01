@@ -101,11 +101,11 @@ class Axobot(commands.bot.AutoShardedBot):
     allowed_commands = ("eval", "add_cog", "del_cog")
 
     @property
-    def current_event(self):
+    def current_event_type(self):
         """Get the current event, from the date"""
         if cog := self.get_cog("BotEvents"):
             try:
-                return cog.current_event
+                return cog.current_event_type
             except Exception as err: # pylint: disable=broad-except
                 self.log.warning("[current_event] %s", err, exc_info=True)
         return None

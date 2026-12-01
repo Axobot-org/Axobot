@@ -14,7 +14,7 @@ from core.colors_events import (ColorVariationType, HalloweenVariationFlagType,
 
 async def is_halloween(ctx: MyContext):
     """Check if we are in Halloween period"""
-    if ctx.bot.current_event == "halloween":
+    if ctx.bot.current_event_type == "halloween":
         return True
     raise NotDuringEventError()
 

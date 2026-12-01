@@ -269,7 +269,7 @@ class AbstractSubcog(ABC):
                           update_last_collect: bool = True,
                           send_notif_to_interaction: discord.Interaction | discord.abc.Messageable | None = None):
         "Add collect points to a user"
-        if not self.bot.database_online or self.bot.current_event is None:
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return
         await self.db_add_collect(user_id, points, update_last_collect)
         if cog := self.bot.get_cog("BotEvents"):
@@ -284,7 +284,7 @@ class AbstractSubcog(ABC):
     async def add_collect_and_strike(self, user_id: int, points: int, /,
                                      send_notif_to_interaction: discord.Interaction | discord.abc.Messageable | None = None):
         """Add collect points to a user and increase the strike level by 1"""
-        if not self.bot.database_online or self.bot.current_event is None:
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return True
         await self.db_add_collect_and_increase_strike(user_id, points)
         if cog := self.bot.get_cog("BotEvents"):
@@ -370,7 +370,7 @@ class AbstractSubcog(ABC):
 
     async def db_add_collect(self, user_id: int, points: int, update_last_collect: bool = True):
         """Add collect points to a user, and optionally update their last collect datetime (used for cooldowns)"""
-        if not self.bot.database_online or self.bot.current_event is None:
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return
         if update_last_collect:
             query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `last_collect`, `beta`, `event_id`) \
@@ -402,7 +402,7 @@ class AbstractSubcog(ABC):
     async def db_claim_calendar_day(self, user_id: int, day: datetime.date) -> bool:
         """Atomically mark the advent calendar as collected up to the given day.
         Returns False if this day (or a later one) was already claimed, in which case nothing should be given"""
-        if not self.bot.database_online or self.bot.current_event is None:
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return False
         params = (user_id, self.bot.beta, self.current_event_id)
         # make sure the row exists
@@ -418,7 +418,7 @@ class AbstractSubcog(ABC):
 
     async def db_add_collect_and_increase_strike(self, user_id: int, points: int):
         """Add collect points to a user and increase the strike level by 1"""
-        if not self.bot.database_online or not points or self.bot.current_event is None:
+        if not self.bot.database_online or not points or self.bot.current_event_type is None:
             return
         query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `strike_level`, `beta`, `event_id`) \
             VALUES (%s, %s, 1, %s, %s) \

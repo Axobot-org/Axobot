@@ -612,7 +612,8 @@ class BotStats(commands.Cog):
         rows.extend(await self._collect_serverlogs_enabled_rows())
 
         # Event points – use direct INSERT … SELECT queries, cannot be batched
-        if event_id := self.bot.current_event:
+        if self.bot.current_event_data:
+            event_id = self.bot.current_event_data["event_id"]
             try:
                 await self.db_record_event_collect_values(now, event_id)
                 await self.db_record_event_points_values(now, event_id)

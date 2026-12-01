@@ -67,11 +67,11 @@ class TicTacToe(commands.Cog):
 
         async def init_game(self):
             "Init the emojis used to play"
-            if self.bot.current_event == "halloween":
+            if self.bot.current_event_type == "halloween":
                 self.emojis = ("🎃", "🦇")
-            elif self.bot.current_event == "christmas":
+            elif self.bot.current_event_type == "christmas":
                 self.emojis = ("☃️", "🎄")
-            elif self.bot.current_event == "fish":
+            elif self.bot.current_event_type == "fish":
                 self.emojis = ("🐟", "🐠")
             elif self.interaction.guild:
                 self.emojis = await self.bot.get_config(
