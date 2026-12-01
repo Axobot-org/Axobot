@@ -465,6 +465,18 @@
                 "xp_to_next_level_with_text": [250,238,227],
                 "total_xp_with_text": [199,183,232]
             }
+        },
+        "christmas26": {
+            "xp_bar": [160, 220, 156],
+            "texts": {
+                "username": [250, 250, 250],
+                "level": [250, 250, 250],
+                "rank": [250, 250, 250],
+                "participants": [250, 250, 250],
+                "xp_to_next_level_with_text": [250, 250, 250],
+                "total_xp_with_text": [250, 250, 250]
+            }
+
         }
     }
 }

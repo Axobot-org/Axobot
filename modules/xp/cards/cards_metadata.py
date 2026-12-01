@@ -44,6 +44,7 @@ V3_CARDS = {
     "christmas25",
     "april26",
     "halloween26",
+    "christmas26",
 }
 
 JSON_DATA_FILE = os.path.dirname(__file__) + "/cards_data.json"
