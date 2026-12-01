@@ -6,6 +6,7 @@ from nltk import SnowballStemmer
 from nltk.corpus import stopwords
 
 RE_EMAIL = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
+RE_YOUTUBE = re.compile(r"(?:https?:\/\/)?((www|m)\.)?(?:youtube\.com|youtu.be)\/(?:[\w\-]+\?v=|embed\/|live\/|v\/)?[\w\-]+\S*")
 RE_WEB = re.compile(
     r"https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#= ]{1,256}\.[ a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&/=]*)")
 RE_MONEY = re.compile(r"£|\$|€")
@@ -57,6 +58,7 @@ def normalize_words(message: str) -> str:
     message = RE_DISCORD_INVITE.sub(" discordinvite ", message)
 
     message = RE_EMAIL.sub(" emailaddress ", message)
+    message = RE_YOUTUBE.sub(" youtube ", message)
     message = RE_WEB.sub(" webaddress ", message)
     message = RE_MONEY.sub(" moneysymbol ", message)
 
