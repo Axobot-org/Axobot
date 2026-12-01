@@ -46,7 +46,11 @@ class AbstractSubcog(ABC):
             if lang in current_event_data["description_translations"]:
                 translations["events_desc"] = current_event_data["description_translations"][lang]
             if lang in current_event_data["objective_descriptions"]:
-                translations["events_prices"] = current_event_data["objective_descriptions"][lang]
+                # sort objectives by required points (ascending)
+                translations["events_prices"] = dict(sorted(
+                    current_event_data["objective_descriptions"][lang].items(),
+                    key=lambda price_item: int(price_item[0])
+                ))
             if lang in current_event_data["title_translations"]:
                 translations["events_title"] = current_event_data["title_translations"][lang]
             self.translations_data[lang] = translations
