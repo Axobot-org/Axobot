@@ -51,7 +51,8 @@ class ChristmasSubcog(AbstractSubcog):
     def __init__(self, bot: Axobot,
                  current_event: EventType, current_event_data: EventData, current_event_id: str):
         super().__init__(bot, current_event, current_event_data, current_event_id)
-        self.pending_reactions: dict[int, EventItem] = {} # map of MessageID => EventItem
+        # map of MessageID => EventItem, with a 1h expiration
+        self.pending_reactions = TTLCache[int, EventItem](maxsize=2000, ttl=60 * 60)
         self.max_missed_days = 4
         self.collect_cooldown = 60 * 15 # (15min) time in seconds between 2 collects
         self.reaction_channel_cooldown = 60 * 3 # (3min) min seconds between bot reactions per channel
@@ -80,11 +81,11 @@ class ChristmasSubcog(AbstractSubcog):
                     self.last_channel_reaction[msg.channel.id] = now
 
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent):
-        if payload.message_id not in self.pending_reactions:
+        item = self.pending_reactions.get(payload.message_id)
+        if item is None:
             return
-        if payload.member and payload.member.bot:
+        if payload.user_id == self.bot.user.id or (payload.member and payload.member.bot):
             return
-        item = self.pending_reactions[payload.message_id]
         if payload.emoji.name != item["emoji"]:
             return
         # find which channel and language to use
@@ -105,7 +106,9 @@ class ChristmasSubcog(AbstractSubcog):
             )
             await channel.send(message)
             return
-        del self.pending_reactions[payload.message_id]
+        # the item may have been collected by someone else while we were awaiting
+        if self.pending_reactions.pop(payload.message_id, None) is None:
+            return
         # add item to user collection
         await self.db_add_user_items(payload.user_id, [item["item_id"]])
         # prepare the notification embed
@@ -120,7 +123,7 @@ class ChristmasSubcog(AbstractSubcog):
         # send the notification in the guild/DM channel
         await channel.send(embed=embed)
         # add points (and potentially grant reward rank card)
-        await self.add_collect(payload.user_id, item["points"], ignore_last_collect=True, send_notif_to_interaction=channel)
+        await self.add_collect(payload.user_id, item["points"], send_notif_to_interaction=channel)
 
     async def profile_cmd(self, interaction: discord.Interaction, user: UserOrMember):
         "Displays the profile of the user"
@@ -166,11 +169,17 @@ class ChristmasSubcog(AbstractSubcog):
             return
 
         # check last collect from this user
-        last_collect_day = await self.get_last_user_collect(interaction.user.id)
-        gifts = await self.get_calendar_gifts_from_date(last_collect_day)
-        if gifts:
-            await self.db_add_user_items(interaction.user.id, [item["item_id"] for item in gifts])
-        txt = await self.generate_collect_message(interaction, gifts, last_collect_day)
+        last_collect_day = await self.get_last_user_calendar_day(interaction.user.id)
+        due_days = await self.get_due_calendar_days(last_collect_day)
+        gifts: list[EventItem] = []
+        # claim the days before giving anything, so that concurrent commands can't give the same gifts twice
+        if due_days and await self.db_claim_calendar_day(
+            interaction.user.id, dt.date((await self.today()).year, 12, due_days[-1])
+        ):
+            gifts = await self.get_calendar_gifts(due_days)
+            if gifts:
+                await self.db_add_user_items(interaction.user.id, [item["item_id"] for item in gifts])
+        txt = await self.generate_collect_message(interaction, gifts, due_days)
         # send result
         title = self.get_event_translation(lang, "events_title") or self.current_event
         emb = discord.Embed(title="✨ "+title, description=txt, color=self.current_event_data["theme_color"])
@@ -178,7 +187,12 @@ class ChristmasSubcog(AbstractSubcog):
         emb.set_thumbnail(url="https://cdn-icons-png.flaticon.com/512/4213/4213958.png")
         await interaction.followup.send(embed=emb)
         # add points (and potentially grant reward rank card)
-        await self.add_collect(interaction.user.id, sum(item["points"] for item in gifts), send_notif_to_interaction=interaction)
+        # (the calendar has its own date column, so the reactions cooldown is left untouched)
+        if gifts:
+            await self.add_collect(
+                interaction.user.id, sum(item["points"] for item in gifts),
+                update_last_collect=False, send_notif_to_interaction=interaction
+            )
 
     @staticmethod
     @cached(TTLCache(maxsize=1, ttl=60*2)) # cache for 2min
@@ -193,26 +207,31 @@ class ChristmasSubcog(AbstractSubcog):
             return any(trigger in message for trigger in data["triggers"])
         return False
 
-    async def get_calendar_gifts_from_date(self, last_collect_day: dt.date) -> list[EventItem]:
-        "Get the list of the gifts from the advent calendar from a given date"
+    async def get_last_user_calendar_day(self, user_id: int) -> int:
+        "Get the day of the month (1-24) of the last calendar collect of this year, or 0 if there is none"
+        last_collect = await self.db_get_last_calendar_collect(user_id)
+        today = await self.today()
+        if last_collect is None or (last_collect.year, last_collect.month) != (today.year, 12):
+            return 0
+        return min(last_collect.day, 24)
+
+    async def get_due_calendar_days(self, last_collect_day: int) -> range:
+        "Get the calendar days (between 1 and 24) that the user can still collect today"
         today = await self.today()
         if today.month != 12:
-            return []
-        if today.day >= 25:
-            today = dt.date(today.year, 12, 24)
-        gifts_ids = []
-        # make sure user can't get more than 4 days in the past
-        min_past_day = max(today.day - self.max_missed_days, last_collect_day.day if last_collect_day.month == 12 else 0)
-        for day in range(min_past_day, today.day):
-            gifts_ids += ADVENT_CALENDAR[day + 1]
+            return range(0)
+        today_day = min(today.day, 24)
+        # make sure user can't get more than max_missed_days days (today included) in the past
+        first_day = max(last_collect_day + 1, today_day - self.max_missed_days + 1, 1)
+        return range(first_day, today_day + 1)
+
+    async def get_calendar_gifts(self, days: range) -> list[EventItem]:
+        "Get the list of the gifts from the advent calendar for the given days (duplicates are kept)"
+        gifts_ids = [item_id for day in days for item_id in ADVENT_CALENDAR[day]]
         if not gifts_ids:
             return []
-        items = await self.db_get_event_items(self.current_event)
-        gifts: list[EventItem] = []
-        for item in items:
-            if item["item_id"] in gifts_ids:
-                gifts.append(item)
-        return gifts
+        items_by_id = {item["item_id"]: item for item in await self.db_get_event_items(self.current_event)}
+        return [items_by_id[item_id] for item_id in gifts_ids if item_id in items_by_id]
 
     async def _generate_user_profile_top_rank_field(self, user: discord.User):
         "If user is in Top 3, returns an embed field indicating that they may win a Nitro prize"
@@ -234,7 +253,7 @@ the end of the event? Don't forget to join our [support server](https://discord.
         today = await self.today()
         return today.month == 12 and today.day >= 25
 
-    async def generate_collect_message(self, interaction: discord.Interaction, items: list[EventItem], last_collect_day: dt.date):
+    async def generate_collect_message(self, interaction: discord.Interaction, items: list[EventItem], days: range):
         "Generate the message to send after a /collect command"
         if not items:
             if await self.is_past_christmas():
@@ -243,14 +262,14 @@ the end of the event? Don't forget to join our [support server](https://discord.
         # 1 item collected
         language = await self.bot._(interaction, "_used_locale")
         name_key = "french_name" if language in ("fr", "fr2") else "english_name"
-        today = await self.today()
         total_points = sum(item["points"] for item in items)
         text = "### "
-        if today.day - last_collect_day.day == 1 or last_collect_day.month != 12:
+        if len(days) <= 1:
             text += await self.bot._(interaction, "bot_events.calendar.today-gifts", points=total_points)
         else:
-            missed_days = min(today.day - last_collect_day.day - 1, self.max_missed_days)
-            text = await self.bot._(interaction, "bot_events.calendar.today-gifts-late", days=missed_days, points=total_points)
+            text += await self.bot._(
+                interaction, "bot_events.calendar.today-gifts-late", days=len(days) - 1, points=total_points
+            )
         items_group: dict[int, int] = defaultdict(int)
         for item in items:
             items_group[item["item_id"]] += 1
@@ -260,17 +279,6 @@ the end of the event? Don't forget to join our [support server](https://discord.
             item_points = ('+' if item["points"] >= 0 else '') + str(item["points"] * count)
             text += f"\n**{item_name}** x{count} ({item_points} points)"
         return text
-
-    async def get_last_user_collect(self, user_id: int):
-        "Get the UTC date of the last collect from a user, or December 1st if never collected"
-        last_collect_date = await self.db_get_last_user_collect(user_id)
-        if last_collect_date is None:
-            return dt.date(2023, 11, 30)
-        today = await self.today()
-        last_collect_day = last_collect_date.date()
-        if last_collect_day.year != today.year or last_collect_day.month != today.month:
-            return dt.date(2023, 11, 30)
-        return last_collect_day
 
     @cached(TTLCache(maxsize=1, ttl=60*60*24))
     async def _get_suitable_reaction_items(self) -> list[EventItem]:
