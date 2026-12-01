@@ -79,6 +79,7 @@ class BotStats(commands.Cog):
         self.snooze_events: dict[tuple[int, int], int] = defaultdict(int)
         self.stream_events: dict[str, int] = defaultdict(int)
         self.voice_transcript_events: dict[tuple[float, float], int] = defaultdict(int)
+        self.tictactoe_results: dict[Literal["win", "lose"], int] = {"win": 0, "lose": 0}
 
     async def cog_load(self):
         # pylint: disable=no-member
@@ -262,6 +263,16 @@ class BotStats(commands.Cog):
     async def on_voice_transcript_completed(self, message_duration: float, generation_duration: float):
         "Called when a voice transcript is completed"
         self.voice_transcript_events[(message_duration, generation_duration)] += 1
+
+    @commands.Cog.listener()
+    async def on_tictactoe_win(self, *_args: Any, **_kwargs: Any):
+        "Called when a user wins a tic-tac-toe game"
+        self.tictactoe_results["win"] += 1
+
+    @commands.Cog.listener()
+    async def on_tictactoe_lose(self, *_args: Any, **_kwargs: Any):
+        "Called when a user loses a tic-tac-toe game"
+        self.tictactoe_results["lose"] += 1
 
     @commands.Cog.listener()
     async def on_stream_starts(self, *_args: Any, **_kwargs: Any):
@@ -557,6 +568,12 @@ class BotStats(commands.Cog):
             rows.append(StatRow(f"streams.{event}", count, 0, "streams", True))
         self.stream_events.clear()
 
+        # Tic-tac-toe results
+        for result, count in self.tictactoe_results.items():
+            if count:
+                rows.append(StatRow(f"tictactoe.{result}", count, 0, "games", True))
+                self.tictactoe_results[result] = 0
+
         # Voice transcripts
         for (msg_dur, gen_dur), count in self.voice_transcript_events.items():
             rows.append(StatRow(f"voice_transcripts.{msg_dur:.0f}.{gen_dur:.0f}", count, 0, "transcripts", True))
@@ -612,7 +629,8 @@ class BotStats(commands.Cog):
         rows.extend(await self._collect_serverlogs_enabled_rows())
 
         # Event points – use direct INSERT … SELECT queries, cannot be batched
-        if event_id := self.bot.current_event:
+        if self.bot.current_event_data:
+            event_id = self.bot.current_event_data["event_id"]
             try:
                 await self.db_record_event_collect_values(now, event_id)
                 await self.db_record_event_points_values(now, event_id)

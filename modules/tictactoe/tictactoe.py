@@ -53,7 +53,7 @@ class TicTacToe(commands.Cog):
             self.bot = cog.bot
             self.grid: GridType = list(range(0, 9))
             self.is_user_turn = random.random() < 0.5
-            self.emojis: tuple[str, str] = tuple()
+            self.emojis: tuple[str, str] = ("🔴", "🔵")
             self.winning_combinations = [
                 [0, 1, 2],
                 [3, 4, 5],
@@ -67,11 +67,11 @@ class TicTacToe(commands.Cog):
 
         async def init_game(self):
             "Init the emojis used to play"
-            if self.bot.current_event == "halloween":
+            if self.bot.current_event_type == "halloween":
                 self.emojis = ("🎃", "🦇")
-            elif self.bot.current_event == "christmas":
+            elif self.bot.current_event_type == "christmas":
                 self.emojis = ("☃️", "🎄")
-            elif self.bot.current_event == "fish":
+            elif self.bot.current_event_type == "fish":
                 self.emojis = ("🐟", "🐠")
             elif self.interaction.guild:
                 self.emojis = await self.bot.get_config(
@@ -106,7 +106,7 @@ class TicTacToe(commands.Cog):
             except discord.HTTPException as err:
                 self.bot.dispatch("error", err, "During a tictactoe game")
 
-        async def test_valid_cell(self, case_id: int):
+        def test_valid_cell(self, case_id: int):
             """Check if the cell is empty"""
             return self.grid[case_id] not in {'X', 'O'}
 
@@ -139,7 +139,7 @@ class TicTacToe(commands.Cog):
             if not interaction_is_tictactoe(interaction.data):
                 raise ValueError("Interaction is not a tictactoe button click")
             case_id = int(interaction.data["custom_id"].split("_")[1])
-            if not await self.test_valid_cell(case_id):
+            if not self.test_valid_cell(case_id):
                 self.bot.dispatch("error", ValueError(f"Invalid cell: {case_id}"), "During a tictactoe game")
                 return
             self.grid = await self.replace_cell(self.is_user_turn, case_id)
@@ -154,7 +154,7 @@ class TicTacToe(commands.Cog):
             chosen_cell = await self._find_optimal_cell()
             if chosen_cell is None:
             # Fallback to a random empty cell
-                chosen_cell = random.choice([i for i, x in enumerate(self.grid) if isinstance(x, int)])
+                chosen_cell = random.choice([i for i in range(len(self.grid)) if self.test_valid_cell(i)])
             # Update the game state
             self.grid = await self.replace_cell(self.is_user_turn, chosen_cell)
             if await self.check_game_end():
@@ -167,7 +167,7 @@ class TicTacToe(commands.Cog):
             possible_cells: list[int] = []
             # Check if the user is about to win, or if the bot can win
             for cell in range(0, 9):
-                if await self.test_valid_cell(cell):
+                if self.test_valid_cell(cell):
                     for is_user in [True, False]:
                         grid_copy = await self.replace_cell(is_user, cell)
                         if await self.test_victory(grid_copy):

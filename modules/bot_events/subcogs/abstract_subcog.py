@@ -266,12 +266,12 @@ class AbstractSubcog(ABC):
         return None
 
     async def add_collect(self, user_id: int, points: int, /,
-                          ignore_last_collect: bool = False,
+                          update_last_collect: bool = True,
                           send_notif_to_interaction: discord.Interaction | discord.abc.Messageable | None = None):
         "Add collect points to a user"
-        if not self.bot.database_online or self.bot.current_event is None:
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return
-        await self.db_add_collect(user_id, points, ignore_last_collect)
+        await self.db_add_collect(user_id, points, update_last_collect)
         if cog := self.bot.get_cog("BotEvents"):
             try:
                 if send_notif_to_interaction:
@@ -284,7 +284,7 @@ class AbstractSubcog(ABC):
     async def add_collect_and_strike(self, user_id: int, points: int, /,
                                      send_notif_to_interaction: discord.Interaction | discord.abc.Messageable | None = None):
         """Add collect points to a user and increase the strike level by 1"""
-        if not self.bot.database_online or self.bot.current_event is None:
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return True
         await self.db_add_collect_and_increase_strike(user_id, points)
         if cog := self.bot.get_cog("BotEvents"):
@@ -368,28 +368,57 @@ class AbstractSubcog(ABC):
         ):
             pass
 
-    async def db_add_collect(self, user_id: int, points: int, ignore_last_collect: bool):
-        """Add collect points to a user, and maybe increase the strike level by 1"""
-        if not self.bot.database_online or not points or self.bot.current_event is None:
+    async def db_add_collect(self, user_id: int, points: int, update_last_collect: bool = True):
+        """Add collect points to a user, and optionally update their last collect datetime (used for cooldowns)"""
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return
-        if ignore_last_collect:
-            query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `beta`, `event_id`) \
-                VALUES (%s, %s, %s, %s) \
-                ON DUPLICATE KEY UPDATE \
-                    collect_points = collect_points + VALUE(`collect_points`), \
-                    strike_level = 0;"
-        else:
+        if update_last_collect:
             query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `last_collect`, `beta`, `event_id`) \
                 VALUES (%s, %s, CURRENT_TIMESTAMP(), %s, %s) \
                 ON DUPLICATE KEY UPDATE collect_points = collect_points + VALUE(`collect_points`), \
                     strike_level = 0, \
                     last_collect = CURRENT_TIMESTAMP();"
+        else:
+            query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `beta`, `event_id`) \
+                VALUES (%s, %s, %s, %s) \
+                ON DUPLICATE KEY UPDATE collect_points = collect_points + VALUE(`collect_points`), \
+                    strike_level = 0;"
         async with self.bot.db_main.write(query, (user_id, points, self.bot.beta, self.current_event_id)):
             pass
 
+    async def db_get_last_calendar_collect(self, user_id: int) -> datetime.date | None:
+        "Get the date of the last advent calendar collect from a user"
+        if not self.bot.database_online:
+            return None
+        query = "SELECT `last_calendar_collect` FROM `event_points` WHERE `user_id` = %s AND `beta` = %s AND `event_id` = %s;"
+        async with self.bot.db_main.read(
+            query, (user_id, self.bot.beta, self.current_event_id), fetchone=True, astuple=True
+        ) as query_result:
+            query_result = cast(tuple[datetime.date | None] | None, query_result)
+            if not query_result:
+                return None
+            return query_result[0]
+
+    async def db_claim_calendar_day(self, user_id: int, day: datetime.date) -> bool:
+        """Atomically mark the advent calendar as collected up to the given day.
+        Returns False if this day (or a later one) was already claimed, in which case nothing should be given"""
+        if not self.bot.database_online or self.bot.current_event_type is None:
+            return False
+        params = (user_id, self.bot.beta, self.current_event_id)
+        # make sure the row exists
+        create_query = "INSERT IGNORE INTO `event_points` (`user_id`, `beta`, `event_id`) VALUES (%s, %s, %s);"
+        async with self.bot.db_main.write(create_query, params):
+            pass
+        # the WHERE clause guarantees that a matched row is a modified row
+        claim_query = "UPDATE `event_points` SET `last_calendar_collect` = %s \
+            WHERE `user_id` = %s AND `beta` = %s AND `event_id` = %s \
+            AND (`last_calendar_collect` IS NULL OR `last_calendar_collect` < %s);"
+        async with self.bot.db_main.write(claim_query, (day, *params, day), returnrowcount=True) as rowcount:
+            return bool(rowcount)
+
     async def db_add_collect_and_increase_strike(self, user_id: int, points: int):
         """Add collect points to a user and increase the strike level by 1"""
-        if not self.bot.database_online or not points or self.bot.current_event is None:
+        if not self.bot.database_online or not points or self.bot.current_event_type is None:
             return
         query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `strike_level`, `beta`, `event_id`) \
             VALUES (%s, %s, 1, %s, %s) \

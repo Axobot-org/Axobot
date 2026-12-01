@@ -14,7 +14,7 @@ from core.colors_events import (BlurpleVariationFlagType, ColorVariationType,
 
 async def is_blurple(ctx: MyContext):
     """Check if we are in a Blurple event period"""
-    if ctx.bot.current_event == "blurple":
+    if ctx.bot.current_event_type == "blurple":
         return True
     raise NotDuringEventError()
 

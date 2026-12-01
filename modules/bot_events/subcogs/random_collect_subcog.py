@@ -162,7 +162,7 @@ class RandomCollectSubcog(AbstractSubcog):
         self, seconds_since_last_collect: float | None
     ) -> tuple[bool, bool]:
         "Check if a user can collect points, and if they are in a strike period"
-        if not self.bot.database_online or self.bot.current_event is None:
+        if not self.bot.database_online or self.bot.current_event_type is None:
             return False, False
         if seconds_since_last_collect is None:
             return True, False
