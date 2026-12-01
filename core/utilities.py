@@ -128,7 +128,7 @@ class Utilities(commands.Cog):
     async def allowed_card_styles(self, user: UserOrMember) -> list[str]:
         """Retourne la liste des styles autorisées pour la carte d'xp de cet utilisateur"""
         base_styles = [
-            "blue", "dark", "green", "grey", "orange",
+            "blue", "dark", "green", "orange",
             "purple", "red", "turquoise", "yellow"
         ]
         if not self.bot.database_online:

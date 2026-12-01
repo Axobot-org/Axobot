@@ -35,7 +35,7 @@ author = "ZRunner"
 # The short X.Y version
 version = "5.1"
 # The full version, including alpha/beta/rc tags
-release = "5.1.10"
+release = "5.1.11"
 
 _documentation_name = "Axobot Documentation"
 

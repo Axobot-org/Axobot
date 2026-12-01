@@ -1,9 +1,9 @@
 from .dict_types import (EventData, EventItem, EventItemWithCount,
                          EventRewardRole, EventType)
-from .get_translations import get_events_translations
+from .event_parsers import parse_event
 
 __all__ = (
-    "get_events_translations",
+    "parse_event",
     "EventData",
     "EventItem",
     "EventRewardRole",

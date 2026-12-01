@@ -1,6 +1,6 @@
 import datetime
 from abc import ABC, abstractmethod
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast, overload
 
 import discord
 
@@ -9,8 +9,7 @@ from core.formatutils import FormatUtils
 from core.type_utils import UserOrMember
 
 from ..data.dict_types import (EventData, EventItem, EventItemWithCount,
-                               EventType)
-from ..data.get_translations import get_events_translations
+                               EventType, EventsTranslation)
 
 
 class DBUserRank(TypedDict):
@@ -36,7 +35,25 @@ class AbstractSubcog(ABC):
         self.current_event: EventType = current_event
         self.current_event_data = current_event_data
         self.current_event_id = current_event_id
-        self.translations_data = get_events_translations()
+        languages = (
+            current_event_data["title_translations"].keys()
+            | current_event_data["description_translations"].keys()
+            | current_event_data["objective_descriptions"].keys()
+        )
+        self.translations_data: dict[str, EventsTranslation] = {}
+        for lang in languages:
+            translations: EventsTranslation = {}
+            if lang in current_event_data["description_translations"]:
+                translations["events_desc"] = current_event_data["description_translations"][lang]
+            if lang in current_event_data["objective_descriptions"]:
+                # sort objectives by required points (ascending)
+                translations["events_prices"] = dict(sorted(
+                    current_event_data["objective_descriptions"][lang].items(),
+                    key=lambda price_item: int(price_item[0])
+                ))
+            if lang in current_event_data["title_translations"]:
+                translations["events_title"] = current_event_data["title_translations"][lang]
+            self.translations_data[lang] = translations
 
     @abstractmethod
     async def on_message(self, msg: discord.Message):
@@ -56,14 +73,46 @@ class AbstractSubcog(ABC):
 
     async def get_event_language(
         self, translation_source: discord.Interaction | int
-    ) -> Literal["fr", "en"]:
+    ) -> str:
         "Find which language to use for the event translations"
-        lang = await self.bot._(translation_source, "_used_locale")
-        if lang in ("fr", "fr2"):
-            return "fr"
-        return "en"
+        return await self.bot._(translation_source, "_used_locale")
 
-    async def generate_user_profile_rank_fields(self, interaction: discord.Interaction, lang: Literal["fr", "en"],
+    @overload
+    def get_event_translation(self, locale: str, key: Literal["events_desc", "events_title"]) -> str | None: ...
+
+    @overload
+    def get_event_translation(self, locale: str, key: Literal["events_prices"]) -> dict[str, str] | None: ...
+
+    def get_event_translation(
+        self, locale: str, key: Literal["events_desc", "events_prices", "events_title"]
+    ) -> str | dict[str, str] | None:
+        "Return a translation in the requested language or a locale fallback"
+        translation = self._recursive_get_translation(locale, key)
+        if translation is None:
+            return None
+        return translation
+
+    def _recursive_get_translation(
+        self,
+        locale: str,
+        key: Literal["events_desc", "events_prices", "events_title"],
+    ) -> str | dict[str, str] | None:
+        "Resolve event text using the same fallback order as the bot's locale translations"
+        translation = self.translations_data.get(locale, {}).get(key)
+        if translation:
+            return translation
+
+        fallback = "fr" if locale == "fr2" else "en"
+        if fallback != locale and (fallback_translation := self._recursive_get_translation(fallback, key)):
+            return fallback_translation
+
+        for available_locale in sorted(self.translations_data):
+            fallback_translation = self.translations_data[available_locale].get(key)
+            if fallback_translation:
+                return fallback_translation
+        return None
+
+    async def generate_user_profile_rank_fields(self, interaction: discord.Interaction, lang: str,
                                                 user: UserOrMember):
         "Compute the texts to display in the /event profile command"
         user_rank_query = await self.db_get_event_rank(user.id)
@@ -93,13 +142,13 @@ class AbstractSubcog(ABC):
             fields.append({"name": _rank_global, "value": top_5, "inline": False})
         return fields
 
-    async def generate_prices_field(self, interaction: discord.Interaction, lang: Literal["fr", "en"], user_points: int):
+    async def generate_prices_field(self, interaction: discord.Interaction, lang: str, user_points: int):
         "Generate an embed field to display the current event prices for the user"
-        prices_translations: dict[str, dict[str, str]] = self.translations_data[lang]["events_prices"]
-        if self.current_event_id not in prices_translations:
+        prices_translations = self.get_event_translation(lang, "events_prices")
+        if not prices_translations:
             return None
         prices = []
-        for required_points, desc in prices_translations[self.current_event_id].items():
+        for required_points, desc in prices_translations.items():
             # check for a min_date
             related_objective = [
                 objective
@@ -252,17 +301,17 @@ class AbstractSubcog(ABC):
         "Get the event points leaderboard containing at max the given number of users"
         if not self.bot.database_online:
             return None
-        query = "SELECT `user_id`, `points` FROM `event_points` WHERE `points` != 0 AND `beta` = %s \
+        query = "SELECT `user_id`, `points` FROM `event_points` WHERE `points` != 0 AND `beta` = %s AND `event_id` = %s \
             ORDER BY `points` DESC LIMIT %s"
-        async with self.bot.db_main.read(query, (self.bot.beta, number)) as query_results:
+        async with self.bot.db_main.read(query, (self.bot.beta, self.current_event_id, number)) as query_results:
             return query_results
 
     async def db_get_participants_count(self) -> int:
         "Get the number of users who have at least 1 event point"
         if not self.bot.database_online:
             return 0
-        query = "SELECT COUNT(*) as count FROM `event_points` WHERE `points` > 0 AND `beta` = %s;"
-        async with self.bot.db_main.read(query, (self.bot.beta,), fetchone=True) as query_results:
+        query = "SELECT COUNT(*) as count FROM `event_points` WHERE `points` > 0 AND `beta` = %s AND `event_id` = %s;"
+        async with self.bot.db_main.read(query, (self.bot.beta, self.current_event_id), fetchone=True) as query_results:
             return query_results["count"]
 
     async def db_get_event_rank(self, user_id: int) -> DBUserRank | None:
@@ -270,9 +319,11 @@ class AbstractSubcog(ABC):
         if not self.bot.database_online:
             return None
         query = "SELECT `user_id`, `points`, FIND_IN_SET( `points`, \
-            ( SELECT GROUP_CONCAT( `points` ORDER BY `points` DESC ) FROM `event_points` WHERE `beta` = %(beta)s ) ) AS rank \
-                FROM `event_points` WHERE `user_id` = %(user)s AND `beta` = %(beta)s"
-        async with self.bot.db_main.read(query, {"user": user_id, "beta": self.bot.beta}, fetchone=True) as query_results:
+            ( SELECT GROUP_CONCAT( `points` ORDER BY `points` DESC ) FROM `event_points` \
+                WHERE `beta` = %(beta)s AND `event_id` = %(event_id)s ) ) AS rank \
+                FROM `event_points` WHERE `user_id` = %(user)s AND `beta` = %(beta)s AND `event_id` = %(event_id)s"
+        params = {"user": user_id, "beta": self.bot.beta, "event_id": self.current_event_id}
+        async with self.bot.db_main.read(query, params, fetchone=True) as query_results:
             if not query_results:
                 return None
             return cast(DBUserRank, query_results)
@@ -285,17 +336,20 @@ class AbstractSubcog(ABC):
         FROM `event_collected_items` c LEFT JOIN `event_available_items` a ON c.`item_id` = a.`item_id`
         WHERE c.`user_id` = %s
             AND c.`beta` = %s
+            AND c.`event_id` = %s
             AND a.`event_type` = %s
         GROUP BY c.`item_id`"""
-        async with self.bot.db_main.read(query, (user_id, self.bot.beta, event_type)) as query_results:
+        async with self.bot.db_main.read(query, (user_id, self.bot.beta, self.current_event_id, event_type)) as query_results:
             return cast(list[EventItemWithCount], query_results)
 
     async def db_get_last_user_collect(self, user_id: int) -> datetime.datetime | None:
         "Get the last collect datetime from a user"
         if not self.bot.database_online:
             return None
-        query = "SELECT `last_collect` FROM `event_points` WHERE `user_id` = %s AND `beta` = %s;"
-        async with self.bot.db_main.read(query, (user_id, self.bot.beta), fetchone=True, astuple=True) as query_result:
+        query = "SELECT `last_collect` FROM `event_points` WHERE `user_id` = %s AND `beta` = %s AND `event_id` = %s;"
+        async with self.bot.db_main.read(
+            query, (user_id, self.bot.beta, self.current_event_id), fetchone=True, astuple=True
+        ) as query_result:
             query_result = cast(tuple[datetime.datetime | None] | None, query_result)
             if not query_result or query_result[0] is None:
                 return None
@@ -307,10 +361,10 @@ class AbstractSubcog(ABC):
         "Add some items to a user's collection"
         if not self.bot.database_online:
             return
-        query = "INSERT INTO `event_collected_items` (`user_id`, `item_id`, `beta`) VALUES " + \
-            ", ".join(["(%s, %s, %s)"] * len(items_ids)) + ';'
+        query = "INSERT INTO `event_collected_items` (`user_id`, `item_id`, `beta`, `event_id`) VALUES " + \
+            ", ".join(["(%s, %s, %s, %s)"] * len(items_ids)) + ';'
         async with self.bot.db_main.write(
-            query, tuple(arg for item_id in items_ids for arg in (user_id, item_id, self.bot.beta))
+            query, tuple(arg for item_id in items_ids for arg in (user_id, item_id, self.bot.beta, self.current_event_id))
         ):
             pass
 
@@ -319,29 +373,30 @@ class AbstractSubcog(ABC):
         if not self.bot.database_online or not points or self.bot.current_event is None:
             return
         if ignore_last_collect:
-            query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `beta`) \
-                VALUES (%s, %s, %s) \
+            query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `beta`, `event_id`) \
+                VALUES (%s, %s, %s, %s) \
                 ON DUPLICATE KEY UPDATE \
                     collect_points = collect_points + VALUE(`collect_points`), \
                     strike_level = 0;"
         else:
-            query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `last_collect`, `beta`) \
-                VALUES (%s, %s, CURRENT_TIMESTAMP(), %s) \
+            query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `last_collect`, `beta`, `event_id`) \
+                VALUES (%s, %s, CURRENT_TIMESTAMP(), %s, %s) \
                 ON DUPLICATE KEY UPDATE collect_points = collect_points + VALUE(`collect_points`), \
                     strike_level = 0, \
                     last_collect = CURRENT_TIMESTAMP();"
-        async with self.bot.db_main.write(query, (user_id, points, self.bot.beta)):
+        async with self.bot.db_main.write(query, (user_id, points, self.bot.beta, self.current_event_id)):
             pass
 
     async def db_add_collect_and_increase_strike(self, user_id: int, points: int):
         """Add collect points to a user and increase the strike level by 1"""
         if not self.bot.database_online or not points or self.bot.current_event is None:
             return
-        query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `strike_level`, `beta`) VALUES (%s, %s, 1, %s) \
+        query = "INSERT INTO `event_points` (`user_id`, `collect_points`, `strike_level`, `beta`, `event_id`) \
+            VALUES (%s, %s, 1, %s, %s) \
             ON DUPLICATE KEY UPDATE collect_points = collect_points + VALUE(`collect_points`), \
                 strike_level = strike_level + 1, \
                 last_collect = CURRENT_TIMESTAMP();"
-        async with self.bot.db_main.write(query, (user_id, points, self.bot.beta)):
+        async with self.bot.db_main.write(query, (user_id, points, self.bot.beta, self.current_event_id)):
             pass
 
     async def db_get_event_items(self, event_type: EventType) -> list[EventItem]:

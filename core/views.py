@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, cast
 
 import discord
 from discord import ui
@@ -86,16 +86,23 @@ class DeleteView(discord.ui.View):
 class TextInputModal(discord.ui.Modal):
     "A modular Modal to ask user for text input (as slash commands don't support text with multiple lines)"
 
-    text_input = discord.ui.TextInput(label="", placeholder=None, style=discord.TextStyle.paragraph)
+    label = discord.ui.Label(
+        text="",
+        component=discord.ui.TextInput(placeholder=None, style=discord.TextStyle.paragraph)
+    )
 
-    def __init__(self, title: str, label: str, success_message: str, placeholder: str | None=None, \
+    def __init__(self, title: str, label: str, success_message: str, *, placeholder: str | None=None, \
                  default: str | None=None,  min_length: int=1, max_length: int=100, timeout: int=600):
         super().__init__(title=title, timeout=timeout)
-        self.text_input.label = label
+        self.label.text = label
+
+        self.text_input = cast(discord.ui.TextInput["TextInputModal"], self.label.component)
         self.text_input.placeholder = placeholder
         self.text_input.min_length = min_length
         self.text_input.max_length = max_length
         self.text_input.default = default
+        self.text_input.required = min_length > 0
+        self.text_input.style = discord.TextStyle.paragraph if max_length > 100 else discord.TextStyle.short
         self.success_message = success_message
         self.response_interaction: discord.Interaction | None = None
 
@@ -103,8 +110,7 @@ class TextInputModal(discord.ui.Modal):
     def value(self):
         return self.text_input.value
 
-    # pylint: disable=arguments-differ
-    async def on_submit(self, interaction: discord.Interaction):
+    async def on_submit(self, interaction: discord.Interaction, /):
         "Called when user submits the form"
         await interaction.response.send_message(self.success_message, ephemeral=True)
         self.response_interaction = interaction

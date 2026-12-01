@@ -14,8 +14,6 @@ V1_CARDS = {
     "christmas19",
     "christmas20",
     "christmas22",
-    "dark",
-    "grey",
     "halloween20",
     "halloween21",
     "halloween22",
@@ -25,6 +23,7 @@ V3_CARDS = {
     "admin",
     "blue",
     "contributor",
+    "dark",
     "green",
     "orange",
     "partner",
@@ -45,6 +44,7 @@ V3_CARDS = {
     "christmas25",
     "april26",
     "halloween26",
+    "christmas26",
 }
 
 JSON_DATA_FILE = os.path.dirname(__file__) + "/cards_data.json"
