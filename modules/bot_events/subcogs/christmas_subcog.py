@@ -55,7 +55,7 @@ class ChristmasSubcog(AbstractSubcog):
         self.pending_reactions = TTLCache[int, EventItem](maxsize=2000, ttl=60 * 60)
         self.max_missed_days = 4
         self.collect_cooldown = 60 * 15 # (15min) time in seconds between 2 collects
-        self.reaction_channel_cooldown = 60 * 3 # (3min) min seconds between bot reactions per channel
+        self.reaction_channel_cooldown = 45 # minimum seconds between bot reactions per channel
         self.last_channel_reaction: dict[int, float] = {} # map of ChannelID => timestamp
 
     async def on_message(self, msg: discord.Message):
