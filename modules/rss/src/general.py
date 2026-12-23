@@ -17,7 +17,7 @@ from feedparser.util import FeedParserDict
 from core.caching.postition_cached import position_cached
 from core.formatutils import FormatUtils
 from core.parse_mentions import parse_allowed_mentions
-from core.safedict import SafeDict
+from core.safe_format import safe_format
 from core.type_utils import AnyStrDict
 
 FeedType = Literal["tw", "yt", "twitch", "reddit", "mc", "deviant", "bluesky", "web"]
@@ -216,7 +216,7 @@ class RssMessage:
             self.mentions = roles
         return self
 
-    async def _generate_safedict(self):
+    async def _generate_format_data(self) -> AnyStrDict:
         if isinstance(self.date, datetime.datetime):
             date = f"<t:{self.date.timestamp():.0f}>"
             lang = await self.bot._(self.feed.guild_id, "_used_locale")
@@ -236,7 +236,7 @@ class RssMessage:
         post_text = self.post_text or ""
         # post description/summary
         description = self.post_description or ""
-        return SafeDict(
+        return dict(
             channel=_channel,
             title=self.title,
             date=date,
@@ -275,23 +275,23 @@ class RssMessage:
         if self.rt_from is not None:
             self.author = f"{self.author} (retweeted from @{self.rt_from})"
 
-        safedict = await self._generate_safedict()
-        text = _format_text(msg_format, safedict, 3900 if self.feed.use_embed else 2000)
+        format_data = await self._generate_format_data()
+        text = _format_text(msg_format, format_data, 3900 if self.feed.use_embed else 2000)
         if not self.feed.use_embed:
             return text[:2000]
 
         emb = discord.Embed(description=text[:4096], color=self.embed_data.color)
         if self.embed_data.author_text:
-            emb.set_author(name=_format_text(self.embed_data.author_text, safedict, 256))
+            emb.set_author(name=_format_text(self.embed_data.author_text, format_data, 256))
         if self.embed_data.footer_text:
-            emb.set_footer(text=_format_text(self.embed_data.footer_text, safedict, 2048))
+            emb.set_footer(text=_format_text(self.embed_data.footer_text, format_data, 2048))
         if self.embed_data.title is None:
             if self.feed.type != "tw":
                 emb.title = self.title[:256]
             elif self.author:
                 emb.title = self.author[:256]
         else:
-            emb.title = _format_text(self.embed_data.title, safedict, 256)
+            emb.title = _format_text(self.embed_data.title, format_data, 256)
         if "{url}" not in msg_format and "{link}" not in msg_format and not self.embed_data.enable_link_in_title:
             emb.add_field(name="URL", value=self.url[:1024])
         if self.image is not None:
@@ -305,15 +305,12 @@ class RssMessage:
             emb.url = self.url
         return emb
 
-def _format_text(source: str, data: SafeDict, max_length: int):
-    "Try to safely format a string with a dictionary of data, raise a custom error if it fails"
-    fixed_message_data = SafeDict(data)
+def _format_text(source: str, data: AnyStrDict, max_length: int):
+    "Safely format a user-provided string with a dictionary of data, shortening the longest values if needed"
+    fixed_message_data = dict(data)
     for key in ("full_text", "description"):
         fixed_message_data.pop(key)
-    try:
-        fixed_message_length = len(source.format_map(fixed_message_data))
-    except (ValueError, TypeError) as err:
-        raise InvalidFormatError from err
+    fixed_message_length = len(safe_format(source, fixed_message_data))
     if (
         "{full_text}" in source
         and "{description}" in source
@@ -340,10 +337,7 @@ def _format_text(source: str, data: SafeDict, max_length: int):
         if len(data["description"]) > description_max_length:
             data["description"] = data["description"][:max_length - fixed_message_length] + '…'
 
-    try:
-        return source.format_map(data)[:max_length]
-    except (ValueError, TypeError) as err:
-        raise InvalidFormatError from err
+    return safe_format(source, data)[:max_length]
 
 class InvalidFormatError(Exception):
     pass

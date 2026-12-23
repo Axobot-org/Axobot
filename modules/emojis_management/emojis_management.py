@@ -122,13 +122,13 @@ class EmojisManagement(commands.Cog):
         title = await self.bot._(interaction, "moderation.emoji.list-title", guild=interaction.guild.name)
         # static emojis
         emotes = [
-            structure.format(x, x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
+            structure.format(str(x), x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
             for x in interaction.guild.emojis
             if not x.animated
         ]
         # animated emojis
         emotes += [
-            structure.format(x, x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
+            structure.format(str(x), x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
             for x in interaction.guild.emojis
             if x.animated
         ]

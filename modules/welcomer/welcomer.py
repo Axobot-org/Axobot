@@ -9,7 +9,7 @@ from discord.ext import commands
 
 from core.bot_classes import SUPPORT_GUILD_ID, Axobot
 from core.parse_mentions import parse_allowed_mentions
-from core.safedict import SafeDict
+from core.safe_format import safe_format
 from core.server_warnings import WelcomeMissingTxtPermissions, WelcomeRoleMissingPermissions
 from core.text_cleanup import sync_check_any_link
 from modules.xp.xp import XpSystemType
@@ -119,7 +119,7 @@ class Welcomer(commands.Cog):
         botormember = await self.bot._(member.guild, "misc.bot" if member.bot else "misc.member")
         allowed_mentions = await self.parse_welcome_allowed_mentions(member, text)
         try:
-            text = text.format_map(SafeDict(
+            text = safe_format(text, dict(
                 user=member.mention if event_type=="welcome" else (member.global_name or member.name),
                 user_idname=str(member),
                 user_id=str(member.id),

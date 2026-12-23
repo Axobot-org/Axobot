@@ -599,7 +599,7 @@ class Rss(commands.Cog):
                     else:
                         last_date = await self.client._(interaction, "misc.none")
                     feeds_to_display.append(translation.format(
-                        emoji=feed.get_emoji(self.client.emojis_manager),
+                        emoji=str(feed.get_emoji(self.client.emojis_manager)),
                         channel=channel,
                         link=feed_name,
                         roles=roles,
