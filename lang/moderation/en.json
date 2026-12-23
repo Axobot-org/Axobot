@@ -28,7 +28,8 @@
     },
     "destop": {
         "no-guild": "This message does not belong to this server",
-        "too-old": "I can't delete messages older than %{days} days!"
+        "too-old": "I can't delete messages older than %{days} days!",
+        "wrong-channel": "This message is not in the current channel"
     },
     "emoji": {
         "cant-emoji": "Oops, I'm missing the permission `Manage expressions` :confused:",
@@ -81,6 +82,7 @@
         "no-mute": "Oops, it seems that the role `muted` does not exist :confused: Please create it and assign permissions manually.",
         "no-mutes": "No member seems to be muted here",
         "staff-mute": "You can't prevent another staff member from speaking",
+        "staff-unmute": "You can't unmute another staff member",
         "too-high": "It seems that this member is too high for me to time them out :thinking:",
         "unmute-success": "The member has been unmuted"
     },

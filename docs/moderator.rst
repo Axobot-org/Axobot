@@ -72,7 +72,7 @@ If you enter :code:`/clear 1000 users: @z_runner @Axobeta#4940`, the bot will de
 
 **Syntax:** :code:`destop <message>`
 
-If you don't know how many messages you want to delete, but instead want to delete all of them until a certain message, you can use this command. The "message" argument can be either a message ID (from the same channel) or a message url (from any channel of your server). Permissions needed for users and bot are the same as the clear command.
+If you don't know how many messages you want to delete, but instead want to delete all of them until a certain message, you can use this command. The "message" argument can be either a message ID or a message url, and the message must be in the channel where you use the command. Permissions needed for users and bot are the same as the clear command.
 
 ----
 Kick

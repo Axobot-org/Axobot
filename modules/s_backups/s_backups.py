@@ -8,6 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.bot_classes import Axobot
+from core.safe_http import create_safe_session, read_limited
 from core.type_utils import (AnyStrDict, GuildInteraction,
                              assert_interaction_channel_is_guild_messageable)
 
@@ -140,7 +141,8 @@ Arguments are:
 ..Doc server.html#server-backup"""
         if not assert_interaction_channel_is_guild_messageable(interaction):
             return
-        await interaction.response.defer()
+        # the backup contains sensitive data (like webhooks URLs), so it should only be visible by the user
+        await interaction.response.defer(ephemeral=True)
         data = await self.create_backup(interaction)
         file = discord.File(BytesIO(data.encode()),
                             filename=f"backup-{interaction.guild_id}.json")
@@ -282,10 +284,10 @@ Arguments are:
 
         async def url_to_byte(self, url: str) -> bytes | None:
             "Fetch an image from an URL and return it as bytes, or None if the image is not found"
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            async with create_safe_session(timeout=aiohttp.ClientTimeout(total=10)) as session:
                 async with session.get(url) as response:
                     if response.status >= 200 and response.status < 300:
-                        res = await response.read()
+                        res = await read_limited(response)
                     else:
                         res = None
             return res

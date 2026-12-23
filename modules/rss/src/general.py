@@ -5,7 +5,9 @@ from dataclasses import dataclass
 import datetime
 import json
 import logging
+import re
 import time
+from io import BytesIO
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 import discord
@@ -18,6 +20,7 @@ from core.caching.postition_cached import position_cached
 from core.formatutils import FormatUtils
 from core.parse_mentions import parse_allowed_mentions
 from core.safe_format import safe_format
+from core.safe_http import create_safe_session, read_limited
 from core.type_utils import AnyStrDict
 
 FeedType = Literal["tw", "yt", "twitch", "reddit", "mc", "deviant", "bluesky", "web"]
@@ -54,19 +57,27 @@ def normalize_datetime_utc(
         return parsed_date.astimezone(datetime.UTC)
     return None
 
+def _hide_feed_token(url: str) -> str:
+    "Hide the private token from a Reddit feed URL, to be used in logs"
+    return re.sub(r"([?&]feed=)[^&]+", r"\1***", url)
+
 @position_cached(TTLCache(maxsize=1_000, ttl=60 * 5), key=0)
 async def feed_parse(url: str, timeout: int, session: ClientSession | None = None
                      ) -> FeedParserDict | None:
     """Asynchronous parsing using cool methods"""
     # if session is provided, we have to not close it
     if session is None:
-        _session = ClientSession()
+        _session = create_safe_session()
     else:
         _session = session
     try:
         user_agent_header = {"User-Agent": "Axobot feedparser"}
         async with _session.get(url, timeout=ClientTimeout(total=timeout), headers=user_agent_header) as response:
-            html = await response.text()
+            raw_body = await read_limited(response)
+            try:
+                html = raw_body.decode(response.charset or "utf-8")
+            except LookupError: # unknown charset
+                html = raw_body.decode("utf-8")
             headers = response.raw_headers
     except (UnicodeDecodeError, client_exceptions.ClientError):
         if session is None:
@@ -76,7 +87,7 @@ async def feed_parse(url: str, timeout: int, session: ClientSession | None = Non
         if session is None:
             await _session.close()
         # request was cancelled by timeout
-        logger.warning("feed_parse got a timeout for url %s", url)
+        logger.warning("feed_parse got a timeout for url %s", _hide_feed_token(url))
         return None
     except Exception as err:
         if session is None:
@@ -85,10 +96,11 @@ async def feed_parse(url: str, timeout: int, session: ClientSession | None = Non
     if session is None:
         await _session.close()
     if response.status >= 400:
-        logger.info("feed_parse got a %s error for URL %s", response.status, url)
+        logger.info("feed_parse got a %s error for URL %s", response.status, _hide_feed_token(url))
         return FeedParserDict(entries=[], feed=FeedParserDict(), status=response.status)
     headers = {k.decode("utf-8").lower(): v.decode("utf-8") for k, v in headers}
-    result = feedparser.api.parse(html, response_headers=headers)
+    # always send a stream: if given a string, feedparser may use it as a local file path or an URL to open
+    result = feedparser.api.parse(BytesIO(html.encode("utf-8")), response_headers=headers)
     result["status"] = response.status
     return result
 

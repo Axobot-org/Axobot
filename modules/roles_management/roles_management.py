@@ -7,6 +7,7 @@ from discord.ext import commands
 from core.arguments import args
 from core.bot_classes import Axobot
 from core.formatutils import FormatUtils
+from core.permissions import can_manage_role
 
 from .view.roles_members_pagination import RoleMembersPaginator
 
@@ -39,6 +40,8 @@ class RolesManagement(commands.Cog):
         if not await self._check_bot_perm(interaction):
             return
         if not await self._check_bot_position(interaction, role):
+            return
+        if not await self._check_user_position(interaction, role):
             return
         await interaction.response.defer()
         await role.edit(colour=color, reason=f"Asked by {interaction.user}")
@@ -205,7 +208,7 @@ class RolesManagement(commands.Cog):
         return True
 
     async def _check_user_position(self, interaction: discord.Interaction, role: discord.Role):
-        if role.position >= interaction.user.roles[-1].position:
+        if not can_manage_role(interaction.user, role):
             await interaction.response.send_message(
                 await self.bot._(interaction, "moderation.role.give-roles-higher"), ephemeral=True
             )
