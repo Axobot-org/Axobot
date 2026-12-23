@@ -1153,6 +1153,7 @@ Cette option affecte tous les serveurs"""
 
 
     @commands.command(name="eval", hidden=True)
+    @commands.check(checks.is_bot_admin)
     async def _eval(self, ctx: MyContext, *, body: str):
         """Evaluates a code
         Credits: Rapptz (https://github.com/Rapptz/RoboDanny/blob/rewrite/cogs/admin.py)"""
