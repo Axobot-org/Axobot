@@ -9,10 +9,14 @@ from discord.ext import commands
 from core.bot_classes import Axobot
 from core.emojis_manager import EmojisManager
 from core.getch_methods import getch_channel_or_thread
+from core.permissions import can_manage_role
 
 log = logging.getLogger("bot")
 UnicodeEmoji = str
 EmojisManagerInstance = EmojisManager(None) # type: ignore
+
+# options containing roles that the bot will automatically give to some members
+GRANTED_ROLES_OPTIONS = {"muted_role", "partner_role", "streaming_role", "voice_roles", "welcome_roles"}
 
 GuildMessageableChannel = discord.TextChannel | discord.Thread | discord.VoiceChannel | discord.StageChannel
 
@@ -226,7 +230,13 @@ async def from_input(option_name: str, raw: str, guild: discord.Guild, interacti
     "Convert a user input to a config object"
     options_map = await interaction.client.get_options_list()
     converter = get_converter(option_name, options_map)
-    return await converter.from_input(raw, options_map[option_name], guild, interaction)
+    value = await converter.from_input(raw, options_map[option_name], guild, interaction)
+    if option_name in GRANTED_ROLES_OPTIONS:
+        # make sure the user can't use the bot to obtain a role they couldn't give themselves
+        roles: list[discord.Role] = value if isinstance(value, list) else [value]
+        if not all(can_manage_role(interaction.user, role) for role in roles):
+            raise ValueError("Role is too high", "ROLE_TOO_HIGH", options_map[option_name])
+    return value
 
 class IntOption(OptionConverter):
     "Option converter for integer values"

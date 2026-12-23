@@ -10,6 +10,7 @@ from discord.ext import commands
 from core.arguments import errors as arguments_errors
 from core.bot_classes import Axobot, MyContext
 from core.formatutils import FormatUtils
+from core.permissions import can_read_message
 
 
 def UnionTransformer(*types: type | str | None) -> Type[discord.app_commands.Transformer]: # pylint: disable=invalid-name
@@ -313,12 +314,18 @@ class GuildTransformer(discord.app_commands.Transformer):
 GuildArgument = discord.app_commands.Transform[discord.Guild, GuildTransformer]
 
 class MessageTransformer(discord.app_commands.Transformer): # pylint: disable=abstract-method
-    "Convert a string argument in an interaction usage to a valid discord Message"
+    """Convert a string argument in an interaction usage to a valid discord Message
+
+    The message can come from any server, but the user must be able to read it"""
 
     async def transform(self, interaction, value, /):
         "Do the conversion"
         ctx = await commands.Context.from_interaction(interaction)
-        return await commands.MessageConverter().convert(ctx, value) # pylint: disable=protected-access
+        message = await commands.MessageConverter().convert(ctx, value)
+        if not await can_read_message(interaction.user, message):
+            # same error as for an unknown message, to not reveal its existence
+            raise commands.MessageNotFound(value)
+        return message
 
 MessageArgument = discord.app_commands.Transform[discord.Message, MessageTransformer]
 

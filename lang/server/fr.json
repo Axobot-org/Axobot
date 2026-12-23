@@ -69,6 +69,7 @@
         "ROLE_EVERYONE": "Vous ne pouvez pas utiliser le rôle @everyone pour cette option",
         "ROLE_INTEGRATED": "Vous ne pouvez pas utiliser de rôle intégré pour cette option",
         "ROLE_INVALID": "%{input} n'est pas un rôle valide",
+        "ROLE_TOO_HIGH": "Vous ne pouvez pas utiliser un rôle supérieur ou égal à votre rôle le plus haut pour cette option",
         "text_err": "Le texte de cette option doit faire entre %{min} et %{max} caractères"
     },
     "set_success": {

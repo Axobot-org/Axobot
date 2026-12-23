@@ -20,7 +20,8 @@ from PIL import Image, ImageFont
 
 from core.bot_classes import Axobot
 from core.getch_methods import getch_member
-from core.safedict import SafeDict
+from core.permissions import can_manage_role
+from core.safe_format import safe_format
 from core.server_warnings import XpRoleRewardMissingPermissions
 from core.tips import UserTip
 from core.type_utils import (AnyStrDict, GuildMessage, UserOrMember,
@@ -368,7 +369,7 @@ class Xp(commands.Cog):
             item = random.choice(await self.bot._(i18n_source, "xp.levelup-items"))
         else:
             item = ''
-        text = text.format_map(SafeDict(
+        text = safe_format(text, dict(
             user=member.mention,
             level=lvl,
             random=item,
@@ -1269,6 +1270,11 @@ class Xp(commands.Cog):
         if role.name == "@everyone":
             raise commands.BadArgument(f"Role \"{role.name}\" not found")
         if not assert_interaction_channel_is_guild_messageable(interaction):
+            return
+        if not can_manage_role(interaction.user, role):
+            await interaction.response.send_message(
+                await self.bot._(interaction, "moderation.role.give-roles-higher"), ephemeral=True
+            )
             return
         await interaction.response.defer()
         l = await self.db_list_rr(interaction.guild_id)

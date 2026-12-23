@@ -28,7 +28,8 @@
     },
     "destop": {
         "no-guild": "Ce message n'appartient pas à ce serveur",
-        "too-old": "Je ne peux pas supprimer des messages vieux de plus de %{days} jours !"
+        "too-old": "Je ne peux pas supprimer des messages vieux de plus de %{days} jours !",
+        "wrong-channel": "Ce message n'est pas dans le salon actuel"
     },
     "emoji": {
         "cant-emoji": "Oups, il me manque la permission `Gérer les émojis` :confused:",
@@ -81,6 +82,7 @@
         "no-mute": "Oups, il semble que le rôle `muted` n'existe pas :confused: Veuillez le créer et lui attribuer les permissions manuellement.",
         "no-mutes": "Aucun membre ne semble être actuellement muet dans ce serveur",
         "staff-mute": "Vous ne pouvez pas empêcher de parler un autre membre du staff",
+        "staff-unmute": "Vous ne pouvez pas rendre la parole à un autre membre du staff",
         "too-high": "Il semble que ce membre soit trop haut pour que je puisse l'exclure :thinking:",
         "unmute-success": "Le membre peut à nouveau parler"
     },

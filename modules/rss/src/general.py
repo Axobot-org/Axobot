@@ -5,7 +5,9 @@ from dataclasses import dataclass
 import datetime
 import json
 import logging
+import re
 import time
+from io import BytesIO
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 import discord
@@ -17,7 +19,8 @@ from feedparser.util import FeedParserDict
 from core.caching.postition_cached import position_cached
 from core.formatutils import FormatUtils
 from core.parse_mentions import parse_allowed_mentions
-from core.safedict import SafeDict
+from core.safe_format import safe_format
+from core.safe_http import create_safe_session, read_limited
 from core.type_utils import AnyStrDict
 
 FeedType = Literal["tw", "yt", "twitch", "reddit", "mc", "deviant", "bluesky", "web"]
@@ -54,19 +57,27 @@ def normalize_datetime_utc(
         return parsed_date.astimezone(datetime.UTC)
     return None
 
+def _hide_feed_token(url: str) -> str:
+    "Hide the private token from a Reddit feed URL, to be used in logs"
+    return re.sub(r"([?&]feed=)[^&]+", r"\1***", url)
+
 @position_cached(TTLCache(maxsize=1_000, ttl=60 * 5), key=0)
 async def feed_parse(url: str, timeout: int, session: ClientSession | None = None
                      ) -> FeedParserDict | None:
     """Asynchronous parsing using cool methods"""
     # if session is provided, we have to not close it
     if session is None:
-        _session = ClientSession()
+        _session = create_safe_session()
     else:
         _session = session
     try:
         user_agent_header = {"User-Agent": "Axobot feedparser"}
         async with _session.get(url, timeout=ClientTimeout(total=timeout), headers=user_agent_header) as response:
-            html = await response.text()
+            raw_body = await read_limited(response)
+            try:
+                html = raw_body.decode(response.charset or "utf-8")
+            except LookupError: # unknown charset
+                html = raw_body.decode("utf-8")
             headers = response.raw_headers
     except (UnicodeDecodeError, client_exceptions.ClientError):
         if session is None:
@@ -76,7 +87,7 @@ async def feed_parse(url: str, timeout: int, session: ClientSession | None = Non
         if session is None:
             await _session.close()
         # request was cancelled by timeout
-        logger.warning("feed_parse got a timeout for url %s", url)
+        logger.warning("feed_parse got a timeout for url %s", _hide_feed_token(url))
         return None
     except Exception as err:
         if session is None:
@@ -85,10 +96,11 @@ async def feed_parse(url: str, timeout: int, session: ClientSession | None = Non
     if session is None:
         await _session.close()
     if response.status >= 400:
-        logger.info("feed_parse got a %s error for URL %s", response.status, url)
+        logger.info("feed_parse got a %s error for URL %s", response.status, _hide_feed_token(url))
         return FeedParserDict(entries=[], feed=FeedParserDict(), status=response.status)
     headers = {k.decode("utf-8").lower(): v.decode("utf-8") for k, v in headers}
-    result = feedparser.api.parse(html, response_headers=headers)
+    # always send a stream: if given a string, feedparser may use it as a local file path or an URL to open
+    result = feedparser.api.parse(BytesIO(html.encode("utf-8")), response_headers=headers)
     result["status"] = response.status
     return result
 
@@ -216,7 +228,7 @@ class RssMessage:
             self.mentions = roles
         return self
 
-    async def _generate_safedict(self):
+    async def _generate_format_data(self) -> AnyStrDict:
         if isinstance(self.date, datetime.datetime):
             date = f"<t:{self.date.timestamp():.0f}>"
             lang = await self.bot._(self.feed.guild_id, "_used_locale")
@@ -236,7 +248,7 @@ class RssMessage:
         post_text = self.post_text or ""
         # post description/summary
         description = self.post_description or ""
-        return SafeDict(
+        return dict(
             channel=_channel,
             title=self.title,
             date=date,
@@ -275,23 +287,23 @@ class RssMessage:
         if self.rt_from is not None:
             self.author = f"{self.author} (retweeted from @{self.rt_from})"
 
-        safedict = await self._generate_safedict()
-        text = _format_text(msg_format, safedict, 3900 if self.feed.use_embed else 2000)
+        format_data = await self._generate_format_data()
+        text = _format_text(msg_format, format_data, 3900 if self.feed.use_embed else 2000)
         if not self.feed.use_embed:
             return text[:2000]
 
         emb = discord.Embed(description=text[:4096], color=self.embed_data.color)
         if self.embed_data.author_text:
-            emb.set_author(name=_format_text(self.embed_data.author_text, safedict, 256))
+            emb.set_author(name=_format_text(self.embed_data.author_text, format_data, 256))
         if self.embed_data.footer_text:
-            emb.set_footer(text=_format_text(self.embed_data.footer_text, safedict, 2048))
+            emb.set_footer(text=_format_text(self.embed_data.footer_text, format_data, 2048))
         if self.embed_data.title is None:
             if self.feed.type != "tw":
                 emb.title = self.title[:256]
             elif self.author:
                 emb.title = self.author[:256]
         else:
-            emb.title = _format_text(self.embed_data.title, safedict, 256)
+            emb.title = _format_text(self.embed_data.title, format_data, 256)
         if "{url}" not in msg_format and "{link}" not in msg_format and not self.embed_data.enable_link_in_title:
             emb.add_field(name="URL", value=self.url[:1024])
         if self.image is not None:
@@ -305,15 +317,12 @@ class RssMessage:
             emb.url = self.url
         return emb
 
-def _format_text(source: str, data: SafeDict, max_length: int):
-    "Try to safely format a string with a dictionary of data, raise a custom error if it fails"
-    fixed_message_data = SafeDict(data)
+def _format_text(source: str, data: AnyStrDict, max_length: int):
+    "Safely format a user-provided string with a dictionary of data, shortening the longest values if needed"
+    fixed_message_data = dict(data)
     for key in ("full_text", "description"):
         fixed_message_data.pop(key)
-    try:
-        fixed_message_length = len(source.format_map(fixed_message_data))
-    except (ValueError, TypeError) as err:
-        raise InvalidFormatError from err
+    fixed_message_length = len(safe_format(source, fixed_message_data))
     if (
         "{full_text}" in source
         and "{description}" in source
@@ -340,10 +349,7 @@ def _format_text(source: str, data: SafeDict, max_length: int):
         if len(data["description"]) > description_max_length:
             data["description"] = data["description"][:max_length - fixed_message_length] + '…'
 
-    try:
-        return source.format_map(data)[:max_length]
-    except (ValueError, TypeError) as err:
-        raise InvalidFormatError from err
+    return safe_format(source, data)[:max_length]
 
 class InvalidFormatError(Exception):
     pass

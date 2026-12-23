@@ -13,6 +13,7 @@ from core.arguments import (DiscordOrUnicodeEmojiArgument,
 from core.bot_classes import Axobot
 from core.checks import checks
 from core.getch_methods import getch_member
+from core.permissions import can_manage_role
 
 
 class RoleReactionRow(TypedDict):
@@ -66,7 +67,7 @@ class RolesReact(commands.Cog):
                 )
                 return None
             await self.bot.add_message_to_cache(msg)
-        if len(msg.embeds) == 0 or msg.embeds[0].footer.text not in self.footer_texts:
+        if msg.author.id != self.bot.user.id or len(msg.embeds) == 0 or msg.embeds[0].footer.text not in self.footer_texts:
             return None
         temp = await self.db_get_role_from_emoji(
             payload.guild_id,
@@ -222,6 +223,11 @@ class RolesReact(commands.Cog):
         ..Doc roles-reactions.html#add-and-remove-a-reaction"""
         if role == interaction.guild.default_role:
             raise commands.BadArgument(f"Role \"{role.name}\" not found")
+        if not can_manage_role(interaction.user, role):
+            await interaction.response.send_message(
+                await self.bot._(interaction, "moderation.role.give-roles-higher"), ephemeral=True
+            )
+            return
         await interaction.response.defer()
         if await self.db_get_role_from_emoji(interaction.guild_id, emoji):
             await interaction.followup.send(await self.bot._(interaction, "roles_react.already-1-rr"))
@@ -389,6 +395,11 @@ It will only display the whole message with reactions. Still very cool tho
         ..Example roles_react update 707726569430319164 True :cool: :vip:
 
         ..Doc roles-reactions.html#update-your-embed"""
+        if embed.guild != interaction.guild:
+            await interaction.response.send_message(
+                await self.bot._(interaction, "moderation.destop.no-guild"), ephemeral=True
+            )
+            return
         if embed.author != interaction.guild.me:
             await interaction.response.send_message(
                 await self.bot._(interaction, "roles_react.not-zbot-msg"), ephemeral=True

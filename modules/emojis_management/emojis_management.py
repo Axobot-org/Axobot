@@ -90,6 +90,7 @@ class EmojisManagement(commands.Cog):
     async def emoji_clear(self, interaction: discord.Interaction, message: args.MessageArgument,
                           emoji: args.EmojiArgument | None = None):
         """Remove all reactions under a message
+        The message must be in the current channel
         If you specify an emoji, only reactions with that emoji will be deleted
 
         ..Example emoji clear
@@ -97,8 +98,14 @@ class EmojisManagement(commands.Cog):
         ..Example emoji clear :axoblob:
 
         ..Doc moderator.html#emoji-manager"""
+        # Discord only checks the command permissions in the current channel, so we can't allow targeting another one
+        if message.channel.id != interaction.channel.id:
+            await interaction.response.send_message(
+                await self.bot._(interaction, "moderation.destop.wrong-channel"), ephemeral=True
+            )
+            return
         if not interaction.channel.permissions_for(interaction.guild.me).manage_messages:
-            await interaction.followup.send(
+            await interaction.response.send_message(
                 await self.bot._(interaction, "moderation.need-manage-messages"), ephemeral=True
             )
             return
@@ -122,13 +129,13 @@ class EmojisManagement(commands.Cog):
         title = await self.bot._(interaction, "moderation.emoji.list-title", guild=interaction.guild.name)
         # static emojis
         emotes = [
-            structure.format(x, x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
+            structure.format(str(x), x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
             for x in interaction.guild.emojis
             if not x.animated
         ]
         # animated emojis
         emotes += [
-            structure.format(x, x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
+            structure.format(str(x), x.name, f"<t:{x.created_at.timestamp():.0f}>", priv if len(x.roles) > 0 else '')
             for x in interaction.guild.emojis
             if x.animated
         ]

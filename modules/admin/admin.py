@@ -98,6 +98,7 @@ class Admin(commands.Cog):
         guild_ids=[PRIVATE_GUILD_ID.id, SUPPORT_GUILD_ID.id],
         auto_locale_strings=False
     )
+    # note: this check is not inherited by the subgroups, so it needs to be set for each of them
     admin_main.interaction_check = checks.is_bot_admin
 
     @admin_main.command(name="send-msg")
@@ -236,6 +237,7 @@ class Admin(commands.Cog):
         description="Gestion des cogs",
         parent=admin_main
     )
+    cog_group.interaction_check = checks.is_bot_admin
 
     @cog_group.command(name="load")
     async def add_cog(self, interaction: discord.Interaction, name: str):
@@ -436,6 +438,7 @@ class Admin(commands.Cog):
         description="Commandes liées à la base de données",
         parent=admin_main
     )
+    db_group.interaction_check = checks.is_bot_admin
 
     @db_group.command(name="reload")
     async def db_reload(self, interaction: discord.Interaction):
@@ -454,10 +457,10 @@ class Admin(commands.Cog):
         query = "SELECT table_name AS \"Table\", ROUND(((data_length + index_length) / 1024 / 1024), 2) AS \"Size (MB)\" "\
             "FROM information_schema.TABLES"
         if database:
-            query += f" WHERE table_schema = \"{database}\""
+            query += " WHERE table_schema = %s"
         query += " ORDER BY (data_length + index_length) DESC LIMIT 15"
         await interaction.response.defer()
-        async with self.bot.db_main.read(query, astuple=True) as query_results:
+        async with self.bot.db_main.read(query, (database,) if database else None, astuple=True) as query_results:
             if len(query_results) == 0:
                 await interaction.followup.send("Invalid or empty database")
                 return
@@ -628,6 +631,7 @@ Cette option affecte tous les serveurs"""
         description="Ajoute ou retire un attribut à un utilisateur",
         parent=admin_main
     )
+    flag_group.interaction_check = checks.is_bot_admin
 
     @flag_group.command(name="list")
     async def admin_flag_list(self, interaction: discord.Interaction, user: discord.User):
@@ -693,6 +697,7 @@ Cette option affecte tous les serveurs"""
         description="Ajoute ou retire une carte d'xp à un utilisateur",
         parent=admin_main
     )
+    rankcard_group.interaction_check = checks.is_bot_admin
 
     @rankcard_group.command(name="list")
     async def admin_card_list(self, interaction: discord.Interaction, user: discord.User):
@@ -754,6 +759,7 @@ Cette option affecte tous les serveurs"""
         description="Quelques commandes liées au serveur officiel",
         parent=admin_main
     )
+    server_group.interaction_check = checks.is_bot_admin
 
     @server_group.command(name="owner_reload")
     async def owner_reload(self, interaction: discord.Interaction):
@@ -952,6 +958,7 @@ Cette option affecte tous les serveurs"""
         description="Gère le modèle d'anti-scam",
         parent=admin_main
     )
+    antiscam_group.interaction_check = checks.is_bot_admin
 
     @antiscam_group.command(name="fetch-unicode")
     async def antiscam_fetch_unicode(self, interaction: discord.Interaction):
@@ -1065,6 +1072,7 @@ Cette option affecte tous les serveurs"""
         description="Gère la liste des bugs publiquement annoncés",
         parent=admin_main
     )
+    bug_group.interaction_check = checks.is_bot_admin
 
     @bug_group.command(name="add")
     async def bug_add(self, interaction: discord.Interaction, french: str, english: str):
@@ -1111,6 +1119,7 @@ Cette option affecte tous les serveurs"""
         description="Gère la liste des suggestions à voter",
         parent=admin_main
     )
+    idea_group.interaction_check = checks.is_bot_admin
     @idea_group.command(name="add")
     async def idea_add(self, interaction: discord.Interaction, french: str, english: str):
         """Ajoute une idée à la liste"""
@@ -1153,6 +1162,7 @@ Cette option affecte tous les serveurs"""
 
 
     @commands.command(name="eval", hidden=True)
+    @commands.check(checks.is_bot_admin)
     async def _eval(self, ctx: MyContext, *, body: str):
         """Evaluates a code
         Credits: Rapptz (https://github.com/Rapptz/RoboDanny/blob/rewrite/cogs/admin.py)"""

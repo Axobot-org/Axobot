@@ -439,6 +439,10 @@ This will remove the role 'muted' for the targeted member
 ..Doc articles/mute"""
         if not assert_interaction_channel_is_guild_messageable(interaction):
             return
+        if interaction.user != interaction.guild.owner and await target_is_higher(user, interaction.user):
+            await interaction.response.send_message(
+                await self.bot._(interaction, "moderation.mute.staff-unmute"), ephemeral=True)
+            return
         role = await self.get_muted_role(interaction.guild)
         # if role not in user.roles:
         if not await self.is_muted(interaction.guild, user, role):
@@ -947,7 +951,7 @@ The 'show_reasons' parameter is used to display the mute reasons.
     @app_commands.checks.cooldown(2, 30)
     async def destop(self, interaction: discord.Interaction, start_message: args.MessageArgument):
         """Clear every message between now and an older message
-        Message can be either ID or url
+        Message can be either ID or url, and must be in the current channel
         Limited to 1,000 messages
 
         ..Example destop https://discordapp.com/channels/356067272730607628/488769306524385301/740249890201796688
@@ -955,16 +959,14 @@ The 'show_reasons' parameter is used to display the mute reasons.
         ..Doc moderator.html#clear"""
         if not assert_interaction_channel_is_guild_messageable(interaction):
             return
-        if start_message.guild != interaction.guild or start_message.guild is None:
+        # Discord only checks the command permissions in the current channel, so we can't allow targeting another one
+        if start_message.channel.id != interaction.channel.id:
             await interaction.response.send_message(
-                await self.bot._(interaction, "moderation.destop.no-guild"), ephemeral=True
+                await self.bot._(interaction, "moderation.destop.wrong-channel"), ephemeral=True
             )
             return
         await interaction.response.defer(ephemeral=True)
-        channel = start_message.channel
-        if isinstance(channel, discord.PartialMessageable):
-            channel = await start_message.guild.fetch_channel(channel.id)
-        bot_perms = start_message.channel.permissions_for(interaction.guild.me)
+        bot_perms = interaction.channel.permissions_for(interaction.guild.me)
         if not bot_perms.manage_messages:
             await interaction.followup.send(await self.bot._(interaction, "moderation.need-manage-messages"))
             return
@@ -975,7 +977,7 @@ The 'show_reasons' parameter is used to display the mute reasons.
             await interaction.followup.send(await self.bot._(interaction, "moderation.destop.too-old", days=21))
             return
         min_date = start_message.created_at - datetime.timedelta(seconds=1)
-        messages = await channel.purge( # pyright: ignore[reportAttributeAccessIssue]
+        messages = await interaction.channel.purge(
             after=min_date, limit=CLEAR_MAX_MESSAGES, oldest_first=False
         )
         await interaction.followup.send(await self.bot._(interaction, "moderation.clear.done", count=len(messages)))

@@ -9,7 +9,7 @@ from mysql.connector.errors import IntegrityError
 
 from core.arguments import PartialorUnicodeEmojiArgument
 from core.bot_classes import Axobot
-from core.safedict import SafeDict
+from core.safe_format import safe_format
 from core.server_warnings import TicketCreationFailed, TicketCreationUnknownTarget
 from core.type_utils import (GuildInteraction, UserOrMember,
                              assert_interaction_channel_is_guild_messageable)
@@ -291,13 +291,13 @@ class Tickets(commands.Cog):
             topic_name = await self.bot._(interaction.guild_id, "tickets.other")
         else:
             topic_name = topic["topic"]
-        return channel_name.format_map(SafeDict({
+        return safe_format(channel_name, {
             "username": interaction.user.global_name or interaction.user.name,
             "userid": interaction.user.id,
             "topic": topic_name,
             "topic_emoji": emoji,
             "ticket_name": ticket_name
-        }))[:100]
+        })[:100]
 
     async def create_ticket(self, interaction: GuildInteraction, topic: DBTopicRowWithDefault, ticket_name: str):
         "Create the ticket once the user has provided every required info"

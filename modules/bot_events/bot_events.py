@@ -341,10 +341,10 @@ class BotEvents(commands.Cog):
         await subcog.profile_cmd(interaction, resolved_user)
 
     @events_main.command(name="collect")
-    @app_commands.checks.cooldown(2, 60)
+    @app_commands.checks.cooldown(1, 5)
     @app_commands.check(database_connected)
     async def event_collect(self, interaction: discord.Interaction):
-        "Get some event points every hour"
+        """Get some event points every once in a while"""
         subcog = self.subcog
         if subcog is None:
             await interaction.response.send_message(

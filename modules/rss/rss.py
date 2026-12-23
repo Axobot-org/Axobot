@@ -21,6 +21,7 @@ from core.bot_classes import Axobot
 from core.checks import checks
 from core.formatutils import FormatUtils
 from core.paginator import PaginatedSelectView, Paginator
+from core.safe_http import create_safe_session
 from core.server_warnings import (RssDisabledFeed, RssInvalidFormat,
                                   RssMissingEmbedPermission,
                                   RssMissingTxtPermission, RssTwitterDisabled,
@@ -599,7 +600,7 @@ class Rss(commands.Cog):
                     else:
                         last_date = await self.client._(interaction, "misc.none")
                     feeds_to_display.append(translation.format(
-                        emoji=feed.get_emoji(self.client.emojis_manager),
+                        emoji=str(feed.get_emoji(self.client.emojis_manager)),
                         channel=channel,
                         link=feed_name,
                         roles=roles,
@@ -1530,7 +1531,7 @@ class Rss(commands.Cog):
         success_ids: list[int] = []
         errors_ids: list[int] = []
         checked_count = 0
-        async with ClientSession() as session:
+        async with create_safe_session() as session:
             # execute asyncio.gather by group of 'FEEDS_PER_SUBLOOP' feeds
             for i in range(0, len(feeds_list), FEEDS_PER_SUBLOOP):
                 task_feeds = feeds_list[i:i+FEEDS_PER_SUBLOOP]
