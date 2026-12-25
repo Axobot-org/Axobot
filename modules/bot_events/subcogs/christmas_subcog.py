@@ -193,6 +193,11 @@ class ChristmasSubcog(AbstractSubcog):
                 interaction.user.id, sum(item["points"] for item in gifts),
                 update_last_collect=False, send_notif_to_interaction=interaction
             )
+        elif cog := self.bot.get_cog("BotEvents"):
+            # no gift left, but a reward may have become available since the last collect (see objectives min_date)
+            await cog.check_and_send_card_unlocked_notif(interaction, interaction.user)
+            await cog.reload_event_rankcard(interaction.user)
+            await cog.reload_event_special_role(interaction.user)
 
     @staticmethod
     @cached(TTLCache(maxsize=1, ttl=60*2)) # cache for 2min
