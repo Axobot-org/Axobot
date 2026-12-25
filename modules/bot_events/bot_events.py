@@ -212,9 +212,9 @@ class BotEvents(commands.Cog):
         )
         emb.set_author(name=user.global_name, icon_url=user.display_avatar)
         await interaction.followup.send(embed=emb)
-        # send card unlocked notif
-        await self.check_and_send_card_unlocked_notif(interaction, user)
-        # give points
+        # send card unlocked notif (before giving the points, as this will also grant the card)
+        await self.check_and_send_card_unlocked_notif(interaction, user, (user_points or 0) + points)
+        # give points (and potentially grant reward rank card)
         await self.db_add_user_points(user.id, points)
 
     @commands.Cog.listener()
@@ -382,15 +382,17 @@ class BotEvents(commands.Cog):
     async def check_and_send_card_unlocked_notif(
             self,
             interaction: discord.Interaction | discord.abc.Messageable,
-            user: UserOrMember | int
+            user: UserOrMember | int,
+            points: int | None = None
         ):
-        "Check if the user meets the requirements to unlock the event rank card, and send a notification if so"
+        """Check if the user meets the requirements to unlock the event rank card, and send a notification if so
+        'points' argument can be provided to avoid re-fetching the database"""
         if isinstance(user, int):
             if result := self.bot.get_user(user):
                 user = result
             else:
                 return
-        cards = [card async for card in self.get_user_unlockable_rankcards(user)]
+        cards = [card async for card in self.get_user_unlockable_rankcards(user, points)]
         if cards:
             title = await self.bot._(interaction, "bot_events.rankcard-unlocked.title")
             profile_card_cmd = await self.bot.get_command_mention("profile card")
